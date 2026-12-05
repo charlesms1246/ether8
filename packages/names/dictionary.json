@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "root": "ether8.eth",
+  "defaultQualifier": "best",
+  "qualifiers": {
+    "organic": {
+      "best": ["no1", "1st", "top"],
+      "cheapest": [],
+      "fastest": [],
+      "lowrisk": ["safest"],
+      "lowgas": []
+    },
+    "sponsored": {
+      "featured": ["sponsored", "promoted"]
+    }
+  },
+  "actions": {
+    "swap": { "synonyms": ["exchange"], "minAssets": 1, "maxAssets": 2 },
+    "bridge": { "synonyms": [], "minAssets": 1, "maxAssets": 1 },
+    "lend": { "synonyms": ["lending"], "minAssets": 1, "maxAssets": 1 },
+    "perp": { "synonyms": ["perps", "perpmarket"], "minAssets": 0, "maxAssets": 2 },
+    "signal": { "synonyms": [], "minAssets": 0, "maxAssets": 1 },
+    "audit": { "synonyms": [], "minAssets": 0, "maxAssets": 0 }
+  },
+  "assets": {
+    "eth": [],
+    "weth": [],
+    "btc": [],
+    "usd": [],
+    "usdc": [],
+    "usdt": [],
+    "dai": []
+  },
+  "attributes": {
+    "lowgas": [],
+    "lowrisk": [],
+    "risk": [],
+    "fast": [],
+    "cheap": [],
+    "private": []
+  },
+  "connectors": ["to"]
+}

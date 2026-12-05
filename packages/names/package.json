@@ -1,0 +1,22 @@
+{
+  "name": "@ether8/names",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/tokenizer.ts",
+    "./answer": "./src/answer.ts",
+    "./hash": "./src/hash.ts",
+    "./dictionary.json": "./dictionary.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@adraffy/ens-normalize": "^1.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
