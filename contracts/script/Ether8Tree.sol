@@ -31,6 +31,9 @@ abstract contract Ether8Tree is CommonBase {
     uint256 internal constant COIN_TYPE_ETH = 60;
     uint64 internal constant NO_EXPIRY = type(uint64).max;
     string internal constant PROVIDERS = "providers";
+    /// @dev What lets the operator grant text and address keys on a provider's resolver.
+    uint256 internal constant PROVIDER_ADMIN_ROLES =
+        PermissionedResolverLib.ROLE_SET_TEXT_ADMIN | PermissionedResolverLib.ROLE_SET_ADDRESS_ADMIN;
 
     struct Config {
         IPermissionedRegistry ethRegistry;
@@ -270,9 +273,7 @@ abstract contract Ether8Tree is CommonBase {
 
         Grant[] memory grants = new Grant[](2);
         // Admin roles only for text and address: the operator grants per key, including to itself.
-        grants[0] = Grant(
-            operator, PermissionedResolverLib.ROLE_SET_TEXT_ADMIN | PermissionedResolverLib.ROLE_SET_ADDRESS_ADMIN
-        );
+        grants[0] = Grant(operator, PROVIDER_ADMIN_ROLES);
         grants[1] = Grant(provider, PermissionedResolverLib.ROLE_SET_DATA);
         bytes[] memory calls = new bytes[](1);
         calls[0] = abi.encodeCall(ITextSetter.setText, (name, "parent", string.concat(PROVIDERS, ".", _rootName(c))));
@@ -291,13 +292,16 @@ abstract contract Ether8Tree is CommonBase {
             revert StaleDeployment(address(resolver));
         }
 
-        _grantText(resolver, name, "parent", operator);
-        _grantText(resolver, name, "settings", operator);
-        _grantText(resolver, name, "agent-context", provider);
-        _grantText(resolver, name, "agent-endpoint[mcp]", provider);
-        _grantText(resolver, name, "agent-endpoint[a2a]", provider);
-        _grantText(resolver, name, "agent-endpoint[web]", provider);
-        resolver.grantSetterRoles(abi.encodeCall(IAddressSetter.setAddress, (name, COIN_TYPE_ETH, "")), provider);
+        // A sealed resolver already has its grants and takes no more.
+        if (resolver.hasRootRoles(PROVIDER_ADMIN_ROLES, operator)) {
+            _grantText(resolver, name, "parent", operator);
+            _grantText(resolver, name, "settings", operator);
+            _grantText(resolver, name, "agent-context", provider);
+            _grantText(resolver, name, "agent-endpoint[mcp]", provider);
+            _grantText(resolver, name, "agent-endpoint[a2a]", provider);
+            _grantText(resolver, name, "agent-endpoint[web]", provider);
+            resolver.grantSetterRoles(abi.encodeCall(IAddressSetter.setAddress, (name, COIN_TYPE_ETH, "")), provider);
+        }
 
         _registerOnce(t.providerRegistry, label, provider, IRegistry(address(0)), address(resolver));
     }
@@ -306,6 +310,18 @@ abstract contract Ether8Tree is CommonBase {
         internal
     {
         resolver.grantSetterRoles(abi.encodeCall(ITextSetter.setText, (name, key, "")), account);
+    }
+
+    /// @dev Grants the provider the key that links its agent registration, then gives up the
+    ///      operator's admin roles. From then on only the provider can write its agent records and
+    ///      address; a new key or agent id needs a new resolver.
+    function _sealProvider(Config memory c, address operator, string memory label, address provider, uint256 agentId)
+        internal
+    {
+        IPermissionedResolver resolver = _providerResolver(c, operator, label);
+        if (!resolver.hasRootRoles(PROVIDER_ADMIN_ROLES, operator)) return;
+        _grantText(resolver, _dns(c, _providerName(label)), _registrationKey(c, agentId), provider);
+        resolver.revokeRootRoles(PROVIDER_ADMIN_ROLES, operator);
     }
 
     /// @dev Sent by the provider. Its ERC-8004 registration names its ENS name.
@@ -349,7 +365,7 @@ abstract contract Ether8Tree is CommonBase {
         return abi.encodePacked(bytes4(0x00010000), uint8(length), chain, uint8(20), account);
     }
 
-    /// @dev Sent by the provider, after the operator granted it the registration key.
+    /// @dev Sent by the provider, after the operator sealed its resolver.
     function _writeProviderRecords(
         Config memory c,
         address operator,
