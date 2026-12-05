@@ -45,6 +45,15 @@ async function catchUp(chain: KeeperChain, closed: bigint[]) {
   }
 }
 
+/** Alive while something has succeeded within `staleMs`; a hang and repeated failure both end that. */
+export function liveness(now: () => number, staleMs: number) {
+  let last = now();
+  return {
+    beat: () => void (last = now()),
+    alive: () => now() - last < staleMs,
+  };
+}
+
 export async function tick(chain: KeeperChain, intents: readonly string[]): Promise<Tick> {
   const result: Tick = { closed: [], published: [], failed: [] };
   await catchUp(chain, result.closed);

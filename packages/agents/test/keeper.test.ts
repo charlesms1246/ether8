@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem";
-import { type KeeperChain, revertName, tick } from "../src/keeper.ts";
+import { type KeeperChain, liveness, revertName, tick } from "../src/keeper.ts";
+import { MAX_TX_GAS, gasLimit } from "../src/wallet.ts";
 
 const abi = parseAbi([
   "function close(uint64 epoch)",
@@ -47,6 +48,24 @@ function world(overrides: Partial<KeeperChain> = {}) {
   };
   return { chain, state };
 }
+
+test("gas is the estimate plus half, never above the transaction limit", () => {
+  assert.equal(MAX_TX_GAS, 16_777_216n);
+  assert.equal(gasLimit(100_000n), 150_000n);
+  assert.equal(gasLimit(11_184_810n), 16_777_215n);
+  assert.equal(gasLimit(12_000_000n), MAX_TX_GAS);
+});
+
+test("liveness lapses when nothing succeeds, and returns when something does", () => {
+  let time = 0;
+  const health = liveness(() => time, 120);
+  time = 119;
+  assert.ok(health.alive());
+  time = 120;
+  assert.equal(health.alive(), false);
+  health.beat();
+  assert.ok(health.alive());
+});
 
 test("reads the contract error behind a failed call", () => {
   assert.equal(revertName(revert("TooEarly")), "TooEarly");
