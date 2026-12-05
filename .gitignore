@@ -63,5 +63,7 @@ contracts/out/
 contracts/cache/
 contracts/broadcast/
 lean/.lake/
+# generated: lake exe vectors, then npm run sign in packages/vectors
 **/dist/
 **/vectors-out/
+**/lean/vectors/
