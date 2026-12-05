@@ -1,0 +1,9 @@
+name = "ether8"
+defaultTargets = ["Ether8", "vectors"]
+
+[[lean_lib]]
+name = "Ether8"
+
+[[lean_exe]]
+name = "vectors"
+root = "Export"
