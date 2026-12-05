@@ -1,0 +1,24 @@
+{
+  "servers": [
+    {
+      "server": {
+        "name": "ac.compare/air-conditioners",
+        "description": "US air conditioners and heat pumps in stock, with dated store prices.",
+        "title": "compare.ac",
+        "version": "1.1.0",
+        "remotes": [{ "type": "streamable-http", "url": "https://compare.ac/api/mcp" }]
+      },
+      "_meta": { "io.modelcontextprotocol.registry/official": { "status": "active", "isLatest": true } }
+    },
+    {
+      "server": {
+        "name": "io.example/perps-mcp",
+        "description": "Perps market data for BTC and ETH",
+        "version": "0.2.0",
+        "packages": [{ "registryType": "npm", "identifier": "perps-mcp" }]
+      },
+      "_meta": { "io.modelcontextprotocol.registry/official": { "status": "active", "isLatest": true } }
+    }
+  ],
+  "metadata": { "nextCursor": "io.example/perps-mcp:0.2.0", "count": 2 }
+}

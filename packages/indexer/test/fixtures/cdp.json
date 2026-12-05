@@ -1,0 +1,53 @@
+{
+  "items": [
+    {
+      "accepts": [
+        {
+          "amount": "50000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "extra": { "name": "USD Coin", "version": "2" },
+          "maxTimeoutSeconds": 3600,
+          "network": "eip155:8453",
+          "payTo": "0x17cd53C04D707eF0Dd615EF56c633f02915a7905",
+          "scheme": "exact"
+        }
+      ],
+      "description": "Swap ETH to USDC on Base, best route",
+      "extensions": {
+        "bazaar": {
+          "info": { "input": { "method": "GET", "type": "http" }, "output": { "type": "json" } },
+          "schema": {
+            "properties": {
+              "input": { "properties": { "method": { "enum": ["GET"], "type": "string" } }, "type": "object" },
+              "output": { "properties": { "type": { "type": "string" } }, "type": "object" }
+            },
+            "required": ["input"],
+            "type": "object"
+          }
+        }
+      },
+      "lastUpdated": "2026-12-03T01:14:30.024Z",
+      "resource": "https://swap.example.com/api/quote",
+      "type": "http",
+      "x402Version": 2
+    },
+    {
+      "accepts": [
+        {
+          "amount": "20000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "network": "eip155:8453",
+          "payTo": "0x7284D41b5b852F2bd4c99bDf95043D84452d299C",
+          "scheme": "exact"
+        }
+      ],
+      "description": "AI grade and roast for any token. No account.",
+      "resource": "https://verdict.example.com/api/q-verdict?x=1",
+      "type": "http",
+      "x402Version": 2
+    },
+    { "description": "missing resource", "accepts": [] }
+  ],
+  "pagination": { "limit": 20, "offset": 0, "total": 3 },
+  "x402Version": 2
+}
