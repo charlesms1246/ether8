@@ -10,7 +10,8 @@
     "prober": "node --dns-result-order=ipv4first src/cli.ts",
     "typecheck": "tsc -p .",
     "test": "node --test --test-concurrency=1 \"test/*.test.ts\" \"provider/test/*.test.ts\"",
-    "provider": "node provider/src/main.ts"
+    "provider": "node provider/src/main.ts",
+    "keeper": "node --dns-result-order=ipv4first src/keeper-cli.ts"
   },
   "dependencies": {
     "@x402/core": "~2.33.0",
