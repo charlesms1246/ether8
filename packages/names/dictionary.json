@@ -1,10 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "root": "ether8.eth",
   "defaultQualifier": "best",
   "qualifiers": {
     "organic": {
       "best": ["no1", "1st", "top"],
+      "second": ["no2", "2nd"],
       "cheapest": [],
       "fastest": [],
       "lowrisk": ["safest"],
@@ -19,6 +20,7 @@
     "bridge": { "synonyms": [], "minAssets": 1, "maxAssets": 1 },
     "lend": { "synonyms": ["lending"], "minAssets": 1, "maxAssets": 1 },
     "perp": { "synonyms": ["perps", "perpmarket"], "minAssets": 0, "maxAssets": 2 },
+    "market": { "synonyms": [], "minAssets": 0, "maxAssets": 2 },
     "signal": { "synonyms": [], "minAssets": 0, "maxAssets": 1 },
     "audit": { "synonyms": [], "minAssets": 0, "maxAssets": 0 }
   },

@@ -30,6 +30,11 @@ const TABLE: [string, string][] = [
   ["best.btcrisksignal", "best.signal-btc-risk"],
   ["lowrisk.perpmarket", "lowrisk.perp"],
   ["safest.perps", "lowrisk.perp"],
+  ["second.swap-eth-usd", "second.swap-eth-usd"],
+  ["no2.ethtousdswap", "second.swap-eth-usd"],
+  ["2nd.swap-eth-usd", "second.swap-eth-usd"],
+  ["btcmarket", "best.market-btc"],
+  ["best.market-eth-usd", "best.market-eth-usd"],
   ["cheapest.swap-eth-usd", "cheapest.swap-eth-usd"],
   ["featured.swap-eth-usd", "featured.swap-eth-usd"],
   ["sponsored.swap-eth-usd", "featured.swap-eth-usd"],
@@ -45,6 +50,8 @@ const TABLE: [string, string][] = [
   ["swap-eth-eth", "unknown_intent"],
   ["swap-eth-usd-btc", "unknown_intent"],
   ["swap-bridge-eth", "unknown_intent"],
+  // "perpmarket" is one word; written apart it names two actions
+  ["perp-market", "unknown_intent"],
   ["swap-to-eth-usd", "unknown_intent"],
   ["ethswapto", "unknown_intent"],
   ["lowgaslowgasethswap", "unknown_intent"],
@@ -76,7 +83,9 @@ test("family follows the qualifier", () => {
     return parsed.family;
   };
   assert.equal(family("featured"), "sponsored");
-  for (const q of ["best", "cheapest", "lowgas", "anything", "featurd"]) assert.equal(family(q), "organic");
+  for (const q of ["best", "second", "no2", "cheapest", "lowgas", "anything", "featurd"]) {
+    assert.equal(family(q), "organic");
+  }
 });
 
 test("root pinning", () => {
@@ -177,7 +186,6 @@ test("deterministic, and canonical names parse to themselves", () => {
 });
 
 test("dictionary hash is stable for this version", () => {
-  assert.equal(DICTIONARY.version, 1);
-  assert.equal(dictionaryHash(), dictionaryHash());
-  assert.equal(dictionaryHash(), "0x6aadba6782ffa86e4c543a8beab7803e75c39ebc2529918ae0f31ffbad508d33");
+  assert.equal(DICTIONARY.version, 2);
+  assert.equal(dictionaryHash(), "0xf5809aafab04b3cc3a41d94e0d22aaaccbfb2f4d42aa5d0bb4db2ba7171f7d5b");
 });
