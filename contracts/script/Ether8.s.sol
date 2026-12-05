@@ -66,7 +66,8 @@ contract Ether8 is Script, Ether8Tree {
         console.log("agentId ", agentId);
     }
 
-    /// @notice Link the provider's name to its agent registration and write its records.
+    /// @notice Link the provider's name to its agent registration, seal its resolver against the
+    ///         operator, and write its records.
     function records(string calldata label, uint32 index, uint256 agentId) external {
         Config memory c = _config();
         uint256 providerKey = vm.deriveKey(vm.envString("AGENT_MNEMONIC"), index);
@@ -76,9 +77,7 @@ contract Ether8 is Script, Ether8Tree {
         }
 
         address operator = _startOperator();
-        _grantText(
-            _providerResolver(c, operator, label), _dns(c, _providerName(label)), _registrationKey(c, agentId), provider
-        );
+        _sealProvider(c, operator, label, provider, agentId);
         vm.stopBroadcast();
 
         vm.startBroadcast(providerKey);

@@ -12,6 +12,8 @@ import {IEnhancedAccessControl} from "@ensv2/access-control/interfaces/IEnhanced
 import {IPermissionedRegistry} from "@ensv2/registry/interfaces/IPermissionedRegistry.sol";
 import {IStandardRegistry} from "@ensv2/registry/interfaces/IStandardRegistry.sol";
 import {IRegistry} from "@ensv2/registry/interfaces/IRegistry.sol";
+import {IPermissionedResolver} from "@ensv2/resolver/interfaces/IPermissionedResolver.sol";
+import {IAddressSetter} from "@ensv2/resolver/interfaces/setters/IAddressSetter.sol";
 import {ITextSetter} from "@ensv2/resolver/interfaces/setters/ITextSetter.sol";
 import {AliasManager} from "../src/AliasManager.sol";
 import {TitleAwarder} from "../src/TitleAwarder.sol";
@@ -53,9 +55,7 @@ contract EnsTreeTest is Test, Ether8Tree {
         vm.prank(alpha);
         alphaAgent = _registerAgent(c, "alpha");
         vm.startPrank(operator);
-        _grantText(
-            _providerResolver(c, operator, "alpha"), _dns(c, "alpha.providers"), _registrationKey(c, alphaAgent), alpha
-        );
+        _sealProvider(c, operator, "alpha", alpha, alphaAgent);
         vm.stopPrank();
         vm.startPrank(alpha);
         _writeProviderRecords(c, operator, "alpha", alpha, alphaAgent);
@@ -179,14 +179,35 @@ contract EnsTreeTest is Test, Ether8Tree {
         vm.stopPrank();
     }
 
-    function test_operatorWritesOnlyItsKeysOnAProvider() public {
-        address alphaResolver = address(_providerResolver(c, operator, "alpha"));
+    function test_operatorWritesOnlyItsKeysOnASealedProvider() public {
+        IPermissionedResolver resolver = _providerResolver(c, operator, "alpha");
         bytes memory name = _dns(c, "alpha.providers");
+        ITextSetter texts = ITextSetter(address(resolver));
 
         vm.startPrank(operator);
-        ITextSetter(alphaResolver).setText(name, "settings", "x");
+        texts.setText(name, "parent", "x");
+        texts.setText(name, "settings", "x");
+
         vm.expectPartialRevert(IEnhancedAccessControl.EACUnauthorizedAccountRoles.selector);
-        ITextSetter(alphaResolver).setText(name, "agent-context", "x");
+        texts.setText(name, "agent-endpoint[mcp]", "x");
+        vm.expectPartialRevert(IEnhancedAccessControl.EACUnauthorizedAccountRoles.selector);
+        IAddressSetter(address(resolver)).setAddress(name, COIN_TYPE_ETH, abi.encodePacked(operator));
+        // and it can no longer give itself the key
+        vm.expectPartialRevert(IEnhancedAccessControl.EACCannotGrantRoles.selector);
+        resolver.grantSetterRoles(abi.encodeCall(ITextSetter.setText, (name, "agent-endpoint[mcp]", "")), operator);
+        vm.stopPrank();
+
+        assertEq(_text("alpha.providers", "agent-endpoint[mcp]"), _endpoint(c, "alpha"));
+    }
+
+    function test_sealedProviderRunsAgain() public {
+        vm.startPrank(operator);
+        _spawnProvider(c, operator, "alpha", alpha);
+        _sealProvider(c, operator, "alpha", alpha, alphaAgent);
+        vm.stopPrank();
+
+        vm.startPrank(alpha);
+        _writeProviderRecords(c, operator, "alpha", alpha, alphaAgent);
         vm.stopPrank();
     }
 
