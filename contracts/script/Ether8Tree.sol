@@ -70,7 +70,7 @@ abstract contract Ether8Tree is CommonBase {
             usdc: vm.envAddress("USDC_SEPOLIA"),
             rootLabel: vm.envString("ROOT_LABEL"),
             domain: vm.envString("PUBLIC_DOMAIN"),
-            salt: vm.envOr("ENS_TREE_SALT", string("ether8-v1")),
+            salt: vm.envOr("ENS_TREE_SALT", string("ether8-v2")),
             epochSeconds: uint64(vm.envUint("EPOCH_SECONDS"))
         });
     }
@@ -122,11 +122,11 @@ abstract contract Ether8Tree is CommonBase {
         );
     }
 
-    function _create2Address(Config memory c, bytes memory initCode) private pure returns (address) {
+    function _create2Address(Config memory c, bytes memory initCode) internal pure returns (address) {
         return vm.computeCreate2Address(keccak256(bytes(c.salt)), keccak256(initCode), CREATE2_FACTORY);
     }
 
-    function _create2(Config memory c, bytes memory initCode) private {
+    function _create2(Config memory c, bytes memory initCode) internal {
         address expected = _create2Address(c, initCode);
         if (expected.code.length != 0) return;
         (bool ok,) = CREATE2_FACTORY.call(abi.encodePacked(keccak256(bytes(c.salt)), initCode));

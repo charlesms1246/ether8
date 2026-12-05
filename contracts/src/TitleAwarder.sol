@@ -12,9 +12,10 @@ import {IDataSetter} from "@ensv2/resolver/interfaces/setters/IDataSetter.sol";
 import {ITextSetter} from "@ensv2/resolver/interfaces/setters/ITextSetter.sol";
 import {AliasManager} from "./AliasManager.sol";
 
-/// @notice Awards the title `<qualifier>.<intent>.<root>` for the current epoch.
+/// @notice Awards the title `<qualifier>.<intent>.<root>` for the current epoch. The title expires
+///         at the end of the epoch; the answer is valid until the end of the next one.
 /// @dev Writes the routing values in place into the canonical record, so every alias of it follows,
-///      and registers the title in the intent's registry with an expiry at the end of the epoch.
+///      and registers the title in the intent's registry.
 ///      This contract owns the title token, so a provider cannot refuse it or move it; the winning
 ///      provider is the record's address and the first entry of its weights.
 ///      Holds the registrar role on each intent registry and the setter roles on the resolver.
@@ -57,43 +58,64 @@ contract TitleAwarder is Ownable, ERC1155Holder {
     ///        one is the winner.
     /// @param weights Their traffic shares in basis points, summing to 10,000.
     /// @param rankingRule The version of the rule that produced the ranking.
+    /// @param claimed Whether every routed provider has claimed its listing.
     function award(
         string calldata intent,
         string calldata qualifier,
         address[] calldata providers,
         uint32[] calldata weights,
-        string calldata rankingRule
+        string calldata rankingRule,
+        bool claimed
     ) external onlyOwner {
         _checkRouting(providers, weights);
-        bytes memory name = NameCoder.addLabel(NameCoder.addLabel(_rootName, intent), qualifier);
-        if (!ALIASES.isCanonical(NameCoder.namehash(name, 0))) revert NotReserved(name);
+        bytes memory name = _canonical(intent, qualifier);
 
         uint64 epoch = uint64(block.timestamp) / EPOCH_SECONDS;
-        uint64 validUntil = (epoch + 1) * EPOCH_SECONDS;
         address holder = providers[0];
 
         // No roles: the title cannot be moved or pointed elsewhere.
         IStandardRegistry(address(ROOT_REGISTRY.getSubregistry(intent)))
-            .register(qualifier, address(this), IRegistry(address(0)), address(0), 0, validUntil);
+            .register(qualifier, address(this), IRegistry(address(0)), address(0), 0, (epoch + 1) * EPOCH_SECONDS);
 
-        _write(name, holder, abi.encode(providers, weights), rankingRule, epoch, validUntil);
+        ITextSetter(RESOLVER).setText(name, "claimed", claimed ? "true" : "false");
+        _write(name, holder, abi.encode(providers, weights), rankingRule, epoch);
+    }
+
+    /// @notice No provider qualifies: the answer says so and names no provider and no address.
+    function clear(string calldata intent, string calldata qualifier) external onlyOwner {
+        bytes memory name = _canonical(intent, qualifier);
+        uint64 epoch = uint64(block.timestamp) / EPOCH_SECONDS;
+
+        ITextSetter(RESOLVER).setText(name, "status", "unresolved");
+        ITextSetter(RESOLVER).setText(name, "epoch", Strings.toString(epoch));
+        IDataSetter(RESOLVER).setData(name, "weights", "");
+        IDataSetter(RESOLVER).setData(name, "validUntil", abi.encode(_validUntil(epoch)));
+        IAddressSetter(RESOLVER).setAddress(name, COIN_TYPE_ETH, "");
+
+        emit Awarded(NameCoder.namehash(name, 0), epoch, address(0));
+    }
+
+    /// @dev An answer outlives its title by one epoch, so it stays usable until the next one, which
+    ///      can only be written once that epoch has begun.
+    function _validUntil(uint64 epoch) internal view returns (uint64) {
+        return (epoch + 2) * EPOCH_SECONDS;
+    }
+
+    function _canonical(string calldata intent, string calldata qualifier) internal view returns (bytes memory name) {
+        name = NameCoder.addLabel(NameCoder.addLabel(_rootName, intent), qualifier);
+        if (!ALIASES.isCanonical(NameCoder.namehash(name, 0))) revert NotReserved(name);
     }
 
     /// @dev Writes into the existing canonical record, which keeps its id.
-    function _write(
-        bytes memory name,
-        address holder,
-        bytes memory routing,
-        string calldata rankingRule,
-        uint64 epoch,
-        uint64 validUntil
-    ) internal {
+    function _write(bytes memory name, address holder, bytes memory routing, string calldata rankingRule, uint64 epoch)
+        internal
+    {
         ITextSetter(RESOLVER).setText(name, "status", "live");
         ITextSetter(RESOLVER).setText(name, "ranking", "organic");
         ITextSetter(RESOLVER).setText(name, "rankingRule", rankingRule);
         ITextSetter(RESOLVER).setText(name, "epoch", Strings.toString(epoch));
         IDataSetter(RESOLVER).setData(name, "weights", routing);
-        IDataSetter(RESOLVER).setData(name, "validUntil", abi.encode(validUntil));
+        IDataSetter(RESOLVER).setData(name, "validUntil", abi.encode(_validUntil(epoch)));
         IAddressSetter(RESOLVER).setAddress(name, COIN_TYPE_ETH, abi.encodePacked(holder));
 
         emit Awarded(NameCoder.namehash(name, 0), epoch, holder);
