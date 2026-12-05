@@ -5,9 +5,14 @@ import { type Address, type LocalAccount } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import type { Sample } from "./measure.ts";
 
-// Key layout under the agent mnemonic, m/44'/60'/account'/0/index:
-// account 1 holds the probers' own keys; accounts 100 and up hold probe payers, one per prober.
-// account 2 is the pool that funds payers: never a registered prober's own account
+// Keys under the agent mnemonic. Each role has its own HD account, so none is ever shared:
+//
+//   role           path                              address index
+//   providers      m/44'/60'/0'/0/<i>                1 = alpha, 2 = beta (0 unnamed)
+//   probers        m/44'/60'/1'/0/<slot>             one per prober
+//   funding pool   m/44'/60'/2'/0/0                  never a registered prober's own key
+//   probe payers   m/44'/60'/<100 + slot>'/0/<n>     n = epoch * MAX_CALLS_PER_EPOCH + call
+export const PROVIDER_ACCOUNT = 0;
 export const PROBER_ACCOUNT = 1;
 export const POOL_ACCOUNT = 2;
 export const PAYER_ACCOUNT_BASE = 100;
