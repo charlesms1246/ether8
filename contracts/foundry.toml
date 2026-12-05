@@ -7,7 +7,7 @@ evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
 threads = 4
-fs_permissions = [{ access = "read", path = "../lean/vectors" }]
+fs_permissions = [{ access = "read", path = "../lean/vectors" }, { access = "read", path = "test/fixtures" }]
 auto_detect_remappings = false
 remappings = [
   "forge-std/=lib/forge-std/src/",
