@@ -60,7 +60,10 @@ library Ensip28Verifier {
         if (!ok) return Reason.MalformedRecord;
         if (expiresAt == 0) return Reason.ZeroExpiry;
         if (signature.length == 0) return Reason.EmptySignature;
+        // ENSIP-28 defines expiry against block time, over windows far longer than its drift.
+        // forge-lint: disable-next-line(block-timestamp)
         if (expiresAt <= block.timestamp) return Reason.Expired;
+        // forge-lint: disable-next-line(block-timestamp)
         if (expiresAt - block.timestamp > TWO_YEARS) return Reason.ExpiryTooFar;
 
         bytes32 hash = consentHash(recordsChainId, node, accountChainId, account, expiresAt);

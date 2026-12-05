@@ -5,8 +5,10 @@ import {Script, console} from "forge-std/Script.sol";
 import {Ether8Tree, IIdentityRegistry} from "./Ether8Tree.sol";
 
 /// @notice Sepolia entry points. Load the environment, then run one step, for example:
-///         forge script script/Ether8.s.sol --rpc-url sepolia --broadcast --slow
-///         forge script script/Ether8.s.sol --sig "intent(string,string)" swap-eth-usd best ...
+///         forge script script/Ether8.s.sol:Ether8 --rpc-url sepolia --broadcast --slow --skip-simulation
+///         and add `--sig "intent(string,string)" swap-eth-usd best` for the other entry points.
+/// @dev `--skip-simulation` makes every gas limit come from the node. Foundry's local estimates
+///      are far too low for Sepolia's current gas costs, and the transactions then fail.
 contract Ether8 is Script, Ether8Tree {
     uint256 internal constant PROVIDER_MIN_BALANCE = 0.005 ether;
     uint256 internal constant PROVIDER_TOP_UP = 0.01 ether;
