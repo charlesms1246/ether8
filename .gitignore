@@ -67,3 +67,4 @@ lean/.lake/
 **/dist/
 **/vectors-out/
 **/lean/vectors/
+packages/indexer/out/

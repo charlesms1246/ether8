@@ -1,0 +1,22 @@
+{
+  "name": "@ether8/indexer",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./entry": "./src/entry.ts",
+    "./merkle": "./src/merkle.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\"",
+    "crawl": "node --dns-result-order=ipv4first src/cli.ts crawl"
+  },
+  "dependencies": {
+    "@ether8/names": "file:../names",
+    "viem": "^2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
