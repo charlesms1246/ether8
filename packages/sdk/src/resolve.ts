@@ -12,7 +12,6 @@ import {
   decodeFunctionResult,
   encodeFunctionData,
   http,
-  isAddress,
   parseAbi,
   toHex,
   zeroAddress,
@@ -136,7 +135,7 @@ function decodeWeights(data: Hex | undefined): { address: Address; weight: numbe
     return null;
   }
   if (addresses.length === 0 || addresses.length !== weights.length) return null;
-  if (addresses.some((a) => !isAddress(a) || a === zeroAddress)) return null;
+  if (addresses.includes(zeroAddress)) return null;
   if (new Set(addresses).size !== addresses.length) return null;
   if (weights.reduce((sum, w) => sum + w, 0) !== TOTAL_WEIGHT) return null;
   return addresses.map((address, i) => ({ address, weight: weights[i] }));
@@ -149,8 +148,15 @@ export async function resolve(query: string, config: Config): Promise<Answer> {
 
   // CCIP-Read stays off: an answer comes from chain state, never from a URL a contract names.
   const client = createPublicClient({ transport: http(config.rpcUrl), ccipRead: false });
-  const block = await client.getBlock();
-  const records = await readRecords(client, config.universalResolver, name, block.number);
+  const read = async () => {
+    const block = await client.getBlock();
+    return { block, records: await readRecords(client, config.universalResolver, name, block.number) };
+  };
+  // A load-balanced RPC can serve the call from a node that has not seen the block yet.
+  const { block, records } = await read().catch((error) => {
+    if (error instanceof Error && /(block|header) not found/i.test(error.message)) return read();
+    throw error;
+  });
   if (!records) return { state: "unresolved", name };
 
   const { text, data, addr } = records;
