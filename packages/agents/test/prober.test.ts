@@ -292,6 +292,19 @@ test("a dropped read does not cost the round, a dead one does", async () => {
   assert.equal(dead.commits.size, 0);
 });
 
+test("an assignment that is late is waited for while the interval lasts", async () => {
+  const { prober, calls, reveals } = world();
+  const { assigned } = prober.scoreBook;
+  // the keeper catches up only at second 1100, long after the interval opened at 876
+  prober.scoreBook.assigned = async (epoch) => {
+    if (prober.now() < 1100) throw new Error("NotReady");
+    return assigned(epoch);
+  };
+  await runRound(prober, 7n);
+  assert.equal(reveals.size, 2);
+  assert.ok(calls.every((c) => c.at >= 1100 && c.at <= 1176));
+});
+
 test("a round whose interval has closed does nothing on chain", async () => {
   const { prober, commits } = world({}, 1180);
   await assert.rejects(runRound(prober, 7n), /too late/);

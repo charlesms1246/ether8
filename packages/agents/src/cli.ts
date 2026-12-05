@@ -9,12 +9,12 @@ import { randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { type Abi, type Address, createPublicClient, createWalletClient, erc20Abi, http, parseAbi, toHex } from "viem";
-import { type HDAccount, mnemonicToAccount } from "viem/accounts";
+import { type Address, createPublicClient, erc20Abi, http, parseAbi, toHex } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, paidCall, payer } from "./call.ts";
 import { type Prober, type ScoreBook, runProber } from "./prober.ts";
-import { createSender } from "./sender.ts";
+import { contractSender } from "./wallet.ts";
 
 const abi = parseAbi([
   "function registerProber() payable",
@@ -24,12 +24,11 @@ const abi = parseAbi([
   "function revealDeadline(uint64 epoch) view returns (uint64)",
   "function commit(uint64 epoch, address provider, bytes32 commitment)",
   "function reveal(uint64 epoch, address provider, uint32 latencyP50, uint16 availabilityBps, bool schemaOk, bytes32 salt)",
+  "error NotReady()",
 ]);
 
 const TIMEOUT_MS = 10_000;
 const MARGIN_SECONDS = 30;
-// Short enough that a stuck transaction still leaves time to send again within the window.
-const RECEIPT_TIMEOUT_MS = 24_000;
 // Transfers prepared at once when funding, to stay within the RPC's rate limits.
 const FUND_BATCH = 20;
 
@@ -70,23 +69,10 @@ const mnemonic = env("AGENT_MNEMONIC");
 const transport = http(env("SEPOLIA_RPC_URL"));
 const client = createPublicClient({ chain: sepolia, transport, ccipRead: false });
 
-type Call = { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint };
-
 /** A mnemonic account with the queue its transactions go through. */
 function sender(accountIndex: number, addressIndex: number) {
   const account = mnemonicToAccount(mnemonic, { accountIndex, addressIndex });
-  const wallet = createWalletClient({ account, chain: sepolia, transport });
-  const queue = createSender(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }));
-  const send = async (call: Call) => {
-    const { request } = await client.simulateContract({ account, ...call });
-    // Sepolia can need far more than a bare estimate: take the node's figure and add half.
-    const gas = ((await client.estimateContractGas({ account, ...call })) * 3n) / 2n;
-    return queue(
-      (nonce) => wallet.writeContract({ ...request, gas, nonce }),
-      (hash) => client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS }),
-    );
-  };
-  return { account, send };
+  return { account, send: contractSender(client, transport, sepolia, account) };
 }
 
 if (command === "register") {

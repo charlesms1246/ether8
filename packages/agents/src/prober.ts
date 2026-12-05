@@ -63,6 +63,8 @@ export type Report = {
 
 const RETRY_SECONDS = 3;
 const READ_ATTEMPTS = 3;
+// The assignment is refused while the keeper is behind, which can be put right within an interval.
+const ASSIGNMENT_RETRY_SECONDS = 6;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -77,6 +79,18 @@ async function reread<T>(prober: Prober, read: () => Promise<T>): Promise<T> {
     } catch (error) {
       if (attempt === READ_ATTEMPTS) throw error;
       await prober.sleepUntil(prober.now() + RETRY_SECONDS);
+    }
+  }
+}
+
+/** The assignment, asked for as long as there is still time to probe. */
+async function assignment(prober: Prober, epoch: bigint, closes: number): Promise<readonly Address[]> {
+  for (;;) {
+    try {
+      return await prober.scoreBook.assigned(epoch);
+    } catch (error) {
+      if (prober.now() + ASSIGNMENT_RETRY_SECONDS >= closes) throw error;
+      await prober.sleepUntil(prober.now() + ASSIGNMENT_RETRY_SECONDS);
     }
   }
 }
@@ -128,7 +142,7 @@ export async function runRound(prober: Prober, epoch: bigint): Promise<Report[]>
   if (closes <= prober.now()) throw new Error(`too late to probe epoch ${epoch}`);
   await prober.sleepUntil(opens);
 
-  const providers = await reread(prober, () => scoreBook.assigned(epoch));
+  const providers = await assignment(prober, epoch, closes);
   if (providers.length === 0) return [];
   // Each probe has its own payer, and there is a fixed number of them per epoch.
   const calls = Math.min(prober.callsPerProvider, Math.floor(MAX_CALLS_PER_EPOCH / providers.length));
