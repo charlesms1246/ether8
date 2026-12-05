@@ -19,6 +19,8 @@ contract AliasManager is Ownable {
 
     string internal _root;
 
+    event AliasUnlinked(bytes32 indexed node, bytes name);
+
     error InvalidName(bytes name);
     error NameInUse(bytes name);
     error UnknownCanonical(bytes32 node);
@@ -49,6 +51,14 @@ contract AliasManager is Ownable {
         // A canonical name that became an alias would leave its own record behind.
         if (isCanonical[_checkName(aliasName)]) revert NameInUse(aliasName);
         RESOLVER.linkToNode(aliasName, canonicalNode);
+    }
+
+    /// @notice Stop `aliasName` serving a canonical record: it answers as an unknown name again.
+    function unlink(bytes calldata aliasName) external onlyOwner {
+        bytes32 node = _checkName(aliasName);
+        if (isCanonical[node]) revert NameInUse(aliasName);
+        RESOLVER.linkToRecord(aliasName, 0);
+        emit AliasUnlinked(node, aliasName);
     }
 
     /// @dev Returns the namehash of `name` after checking its position and its labels.
