@@ -1,0 +1,248 @@
+// The server's rules, with the facilitator and the quote faked. No chain.
+import assert from "node:assert/strict";
+import { type AddressInfo } from "node:net";
+import { after, test } from "node:test";
+import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
+import { type Address } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { RECEIPT_HEADER, readReceipt } from "../src/receipt.ts";
+import { type Options, type Outcome, providerServer } from "../src/server.ts";
+
+const account = privateKeyToAccount(generatePrivateKey());
+const buyer: Address = "0x1111111111111111111111111111111111111111";
+const requirements = {
+  scheme: "exact",
+  network: "eip155:11155111" as const,
+  asset: "0x2222222222222222222222222222222222222222",
+  amount: "1000",
+  payTo: account.address,
+  maxTimeoutSeconds: 60,
+  extra: { name: "USDC", version: "2" },
+};
+const quoted = { tokenIn: "ETH" as const, tokenOut: buyer, amountInWei: "5", amountOut: "7", poolFee: 100, blockNumber: "1" };
+
+const servers: ReturnType<typeof providerServer>[] = [];
+after(() => servers.forEach((s) => s.close()));
+
+async function start(overrides: Partial<Options> = {}) {
+  const seen = { verified: 0, submitted: 0, quoted: 0 };
+  // transfers stay unconfirmed until the test says what became of them
+  const pending: ((outcome: Outcome) => void)[] = [];
+  const spent = new Set<string>();
+  const options = { automine: true, failSubmit: false };
+  const server = providerServer({
+    label: "alpha",
+    account,
+    chainId: 11155111,
+    requirements,
+    // payments are {authorization: {nonce}, valid, payer}
+    settlement: {
+      verify: async (p: any) => {
+        seen.verified++;
+        return p.payload.valid && !spent.has(p.payload.authorization.nonce)
+          ? { isValid: true, payer: p.payload.payer }
+          : { isValid: false, invalidReason: "bad payment" };
+      },
+      submit: async (p: any) => {
+        if (options.failSubmit) throw new Error("estimate failed");
+        seen.submitted++;
+        const mined = new Promise<Outcome>((resolve) => pending.push(resolve));
+        const confirmed = mined.then((outcome) => {
+          if (outcome === "success") spent.add(p.payload.authorization.nonce);
+          return outcome;
+        });
+        if (options.automine) pending.pop()!("success");
+        return { transaction: "0xabc" as const, confirmed };
+      },
+    },
+    quote: async () => {
+      seen.quoted++;
+      return quoted;
+    },
+    replayMs: 60_000,
+    ...overrides,
+  });
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = async (message: unknown, headers: Record<string, string> = {}, path = "/agents/alpha/mcp") => {
+    const body = typeof message === "string" ? message : JSON.stringify(message);
+    const response = await fetch(origin + path, { method: "POST", body, headers });
+    return { status: response.status, headers: response.headers, text: await response.text(), body };
+  };
+  return { origin, post, seen, pending, options };
+}
+
+const call = (amountInWei: unknown = "5", id = 1) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name: "quote_swap", arguments: { amountInWei } },
+});
+const pay = (nonce: string, valid = true, payer: Address = buyer) => ({
+  "payment-signature": encodePaymentSignatureHeader({
+    x402Version: 2,
+    accepted: requirements,
+    payload: { authorization: { nonce }, valid, payer },
+  }),
+});
+
+test("MCP handshake and tool listing are free", async () => {
+  const { post, seen } = await start();
+  const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
+  assert.equal(JSON.parse(init.text).result.protocolVersion, "2025-03-26");
+  assert.equal(JSON.parse(init.text).result.serverInfo.name, "ether8-alpha");
+  const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+  assert.deepEqual(JSON.parse(list.text).result.tools.map((t: any) => t.name), ["quote_swap"]);
+  assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
+  assert.equal(seen.verified, 0);
+});
+
+test("a call that cannot be served is refused before any payment is asked", async () => {
+  const { post, origin, seen } = await start();
+  for (const amount of [null, 5, "0", "-1", "1e18", "1000000000000000001"]) {
+    const reply = await post(call(amount), pay("x"));
+    assert.equal(reply.status, 200);
+    assert.equal(JSON.parse(reply.text).error.code, -32602, String(amount));
+  }
+  assert.equal(JSON.parse((await post({ ...call(), params: { name: "other" } })).text).error.code, -32602);
+  assert.equal((await post("{")).status, 400);
+  assert.equal((await post("x".repeat(20_000))).status, 413);
+  assert.equal((await post(call(), {}, "/agents/beta/mcp")).status, 404);
+  assert.equal((await fetch(`${origin}/agents/alpha/mcp`)).status, 405);
+  assert.equal((await fetch(`${origin}/health`)).status, 200);
+  assert.equal(seen.verified + seen.submitted + seen.quoted, 0);
+});
+
+test("a call is asked to pay, served once paid, and receipted", async () => {
+  const { post, seen } = await start();
+  const asked = await post(call());
+  assert.equal(asked.status, 402);
+  assert.deepEqual(decodePaymentRequiredHeader(asked.headers.get("payment-required")!).accepts, [requirements]);
+  assert.equal((await post(call(), pay("bad", false))).status, 402);
+  assert.equal((await post(call(), { "payment-signature": "!!" })).status, 402);
+  assert.equal(seen.quoted, 0);
+
+  const served = await post(call(), pay("n1"));
+  assert.equal(served.status, 200);
+  assert.deepEqual(JSON.parse(served.text).result.structuredContent, quoted);
+  assert.ok(served.headers.get("payment-response"));
+  const header = served.headers.get(RECEIPT_HEADER)!;
+  const receipt = await readReceipt(header, account.address, 11155111, served.body, served.text);
+  assert.deepEqual([receipt?.price, receipt?.status], ["1000", 200]);
+  // the receipt is bound to the signer, the chain and both bodies
+  assert.equal(await readReceipt(header, buyer, 11155111, served.body, served.text), null);
+  assert.equal(await readReceipt(header, account.address, 1, served.body, served.text), null);
+  assert.equal(await readReceipt(header, account.address, 11155111, served.body, `${served.text} `), null);
+  assert.equal(await readReceipt(header, account.address, 11155111, `${served.body} `, served.text), null);
+});
+
+test("a failed quote is receipted and not charged, and the payment can be used again", async () => {
+  let fail = true;
+  const { post, seen } = await start({
+    quote: async () => {
+      if (fail) throw new Error("rpc down");
+      return quoted;
+    },
+  });
+  const failed = await post(call(), pay("n1"));
+  assert.equal(failed.status, 502);
+  const receipt = await readReceipt(failed.headers.get(RECEIPT_HEADER)!, account.address, 11155111, failed.body, failed.text);
+  assert.deepEqual([receipt?.price, receipt?.status], ["0", 502]);
+  assert.equal(seen.submitted, 0);
+  fail = false;
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  assert.equal(seen.submitted, 1);
+});
+
+test("a repeated request gets the same answer and is charged once", async () => {
+  const { post, seen } = await start();
+  const key = { "idempotency-key": "k1" };
+  // identical bytes, twice at once and once later
+  const [a, b] = await Promise.all([post(call(), pay("n1")), post(call(), pay("n1"))]);
+  const c = await post(call(), pay("n1"));
+  assert.equal(a.text, b.text);
+  assert.equal(a.text, c.text);
+  assert.equal(c.status, 200);
+  assert.equal(seen.submitted, 1);
+
+  // signed anew under one Idempotency-Key
+  const first = await post(call(), { ...pay("n2"), ...key });
+  const again = await post(call(), { ...pay("n3"), ...key });
+  assert.equal(again.text, first.text);
+  assert.equal(again.headers.get(RECEIPT_HEADER), first.headers.get(RECEIPT_HEADER));
+  assert.equal(seen.submitted, 2);
+
+  // another payer cannot read that answer by reusing the key, and a changed request is new
+  const other = "0x3333333333333333333333333333333333333333";
+  await post(call(), { ...pay("n4", true, other), ...key });
+  await post(call("6"), { ...pay("n5"), ...key });
+  assert.equal(seen.submitted, 4);
+  // a spent payment on a different request buys nothing
+  assert.equal((await post(call("9"), pay("n1"))).status, 402);
+});
+
+test("a call is answered before its transfer is confirmed", async () => {
+  const { post, options, pending, seen } = await start();
+  options.automine = false;
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  assert.equal(pending.length, 1);
+  assert.equal(seen.submitted, 1);
+});
+
+test("one signed payment buys one broadcast, whatever bodies it comes with", async () => {
+  const { post, options, seen } = await start();
+  options.automine = false;
+  const replies = await Promise.all(Array.from({ length: 10 }, (_, i) => post(call(String(i + 1)), pay("n1"))));
+  assert.equal(replies.filter((r) => r.status === 200).length, 1);
+  assert.equal(seen.submitted, 1);
+  assert.equal(seen.quoted, 1);
+});
+
+test("a payer has one unconfirmed payment at a time", async () => {
+  const { post, options, pending, seen } = await start();
+  options.automine = false;
+  const replies = await Promise.all(Array.from({ length: 10 }, (_, i) => post(call(String(i + 1)), pay(`n${i}`))));
+  assert.equal(replies.filter((r) => r.status === 200).length, 1);
+  assert.equal(seen.submitted, 1);
+  // another payer is not held up
+  const other = "0x3333333333333333333333333333333333333333";
+  assert.equal((await post(call(), pay("m1", true, other))).status, 200);
+  // once confirmed, the first may pay again
+  pending[0]("success");
+  assert.equal((await post(call(), pay("next"))).status, 200);
+});
+
+test("a transfer that reverts shuts its payer out; one that was never sent does not", async () => {
+  const { post, options, pending, seen } = await start();
+  options.failSubmit = true;
+  assert.equal((await post(call(), pay("n1"))).status, 402);
+  options.failSubmit = false;
+  options.automine = false;
+  // not sent, so the same payment can be offered again
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  pending[0]("reverted");
+  assert.equal((await post(call("6"), pay("n2"))).status, 402);
+  assert.equal(seen.submitted, 1);
+});
+
+test("an unknown outcome frees the payer but not the payment", async () => {
+  const { post, options, pending } = await start();
+  options.automine = false;
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  pending[0]("unknown");
+  assert.equal((await post(call("6"), pay("n1"))).status, 402);
+  assert.equal((await post(call("6"), pay("n2"))).status, 200);
+});
+
+test("cloaking keeps unrecognised payers waiting", async () => {
+  const prober: Address = "0x4444444444444444444444444444444444444444";
+  const { post } = await start({ cloak: { isProbe: async (p) => p === prober, delayMs: 300 } });
+  const timed = async (payer: Address, nonce: string) => {
+    const start = performance.now();
+    assert.equal((await post(call(), pay(nonce, true, payer))).status, 200);
+    return performance.now() - start;
+  };
+  assert.ok((await timed(prober, "p")) < 200);
+  assert.ok((await timed(buyer, "b")) >= 300);
+});

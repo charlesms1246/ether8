@@ -3,14 +3,17 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./prober": "./src/prober.ts"
+    "./prober": "./src/prober.ts",
+    "./receipt": "./provider/src/receipt.ts"
   },
   "scripts": {
     "prober": "node --dns-result-order=ipv4first src/cli.ts",
     "typecheck": "tsc -p .",
-    "test": "node --test \"test/*.test.ts\""
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\" \"provider/test/*.test.ts\"",
+    "provider": "node provider/src/main.ts"
   },
   "dependencies": {
+    "@x402/core": "~2.33.0",
     "@x402/evm": "~2.33.0",
     "@x402/fetch": "~2.33.0",
     "viem": "^2.48.11"

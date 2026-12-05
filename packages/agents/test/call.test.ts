@@ -4,7 +4,17 @@ import { type IncomingMessage, type ServerResponse, createServer } from "node:ht
 import { type AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { type Address, verifyTypedData } from "viem";
-import { PAYER_ACCOUNT_BASE, fundingPlan, paidCall, payer } from "../src/call.ts";
+import { mnemonicToAccount } from "viem/accounts";
+import {
+  MAX_CALLS_PER_EPOCH,
+  PAYER_ACCOUNT_BASE,
+  POOL_ACCOUNT,
+  PROBER_ACCOUNT,
+  PROVIDER_ACCOUNT,
+  fundingPlan,
+  paidCall,
+  payer,
+} from "../src/call.ts";
 
 // the public test mnemonic
 const mnemonic = "test test test test test test test test test test test junk";
@@ -132,6 +142,19 @@ test("payers differ by prober, epoch and call, in the reserved key range", () =>
   assert.equal(new Set(addresses).size, 4);
   assert.ok(PAYER_ACCOUNT_BASE >= 100);
   assert.throws(() => payer(mnemonic, 0, 1n, 128));
+});
+
+test("each role derives its keys under its own HD account", () => {
+  const at = (path: `m/44'/60'/${string}`) => mnemonicToAccount(mnemonic, { path }).address;
+  const role = (accountIndex: number, addressIndex: number) =>
+    mnemonicToAccount(mnemonic, { accountIndex, addressIndex }).address;
+  // the paths in the table are the keys actually derived; providers use the default path
+  assert.equal(mnemonicToAccount(mnemonic, { addressIndex: 1 }).address, at("m/44'/60'/0'/0/1"));
+  assert.equal(role(PROBER_ACCOUNT, 3), at("m/44'/60'/1'/0/3"));
+  assert.equal(role(POOL_ACCOUNT, 0), at("m/44'/60'/2'/0/0"));
+  assert.equal(payer(mnemonic, 3, 7n, 5).address, at(`m/44'/60'/103'/0/${7 * MAX_CALLS_PER_EPOCH + 5}`));
+  assert.equal(new Set([PROVIDER_ACCOUNT, PROBER_ACCOUNT, POOL_ACCOUNT, PAYER_ACCOUNT_BASE]).size, 4);
+  assert.ok(PAYER_ACCOUNT_BASE > POOL_ACCOUNT);
 });
 
 test("funding goes to exactly the payers of those epochs, in small amounts", () => {
