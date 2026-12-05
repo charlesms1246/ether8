@@ -1,0 +1,26 @@
+{
+  "spec": "ENSIP-28 (name-owned accounts)",
+  "commit": "be506f4",
+  "dirty": false,
+  "vectors": {
+    "cases": 36,
+    "accounts": 40,
+    "source": "lean/Export.lean via packages/vectors"
+  },
+  "typescript": {
+    "package": "packages/ensip28",
+    "exit": 0,
+    "tests": 58,
+    "pass": 58,
+    "fail": 0
+  },
+  "solidity": {
+    "library": "contracts/src/ensip28/Ensip28Verifier.sol",
+    "exit": 0,
+    "tests": {
+      "test_returnBombIsBounded()": "Success",
+      "test_vectors()": "Success"
+    }
+  },
+  "conformant": true
+}
