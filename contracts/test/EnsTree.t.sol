@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.25;
 
-import {Test} from "forge-std/Test.sol";
 import {NameCoder} from "@ens/contracts/utils/NameCoder.sol";
-import {IAddrResolver} from "@ens/contracts/resolvers/profiles/IAddrResolver.sol";
-import {IDataResolver} from "@ens/contracts/resolvers/profiles/IDataResolver.sol";
-import {ITextResolver} from "@ens/contracts/resolvers/profiles/ITextResolver.sol";
-import {IUniversalResolver} from "@ens/contracts/universalResolver/IUniversalResolver.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IEnhancedAccessControl} from "@ensv2/access-control/interfaces/IEnhancedAccessControl.sol";
 import {IPermissionedRegistry} from "@ensv2/registry/interfaces/IPermissionedRegistry.sol";
@@ -18,6 +13,7 @@ import {ITextSetter} from "@ensv2/resolver/interfaces/setters/ITextSetter.sol";
 import {AliasManager} from "../src/AliasManager.sol";
 import {TitleAwarder} from "../src/TitleAwarder.sol";
 import {Ether8Tree} from "../script/Ether8Tree.sol";
+import {Resolving} from "./base/Resolving.sol";
 
 interface IAgentOwner {
     function ownerOf(uint256 agentId) external view returns (address);
@@ -25,11 +21,10 @@ interface IAgentOwner {
 
 /// @dev Builds the tree on a Sepolia fork, with the same code the deployment runs, and reads every
 ///      result through the live Universal Resolver.
-contract EnsTreeTest is Test, Ether8Tree {
+contract EnsTreeTest is Resolving {
     string internal constant CANONICAL = "best.swap-eth-usd";
     string internal constant RULE = "organic-v1";
 
-    Config internal c;
     Tree internal t;
     address internal operator;
     address internal alpha = makeAddr("ether8-alpha");
@@ -88,10 +83,11 @@ contract EnsTreeTest is Test, Ether8Tree {
         assertEq(weights[0], 7000);
         assertEq(weights[1], 3000);
 
-        uint64 validUntil = abi.decode(_data(CANONICAL, "validUntil"), (uint64));
-        assertGt(validUntil, block.timestamp);
-        assertEq(validUntil % c.epochSeconds, 0);
-        assertEq(_titles().getState(_labelId("best")).expiry, validUntil);
+        // the title lasts the epoch, the answer one epoch longer
+        uint256 epoch = block.timestamp / c.epochSeconds;
+        assertEq(abi.decode(_data(CANONICAL, "validUntil"), (uint64)), (epoch + 2) * c.epochSeconds);
+        assertEq(_text(CANONICAL, "claimed"), "true");
+        assertEq(_titles().getState(_labelId("best")).expiry, (epoch + 1) * c.epochSeconds);
         assertEq(_titles().getState(_labelId("best")).latestOwner, address(t.awarder));
     }
 
@@ -153,6 +149,40 @@ contract EnsTreeTest is Test, Ether8Tree {
         assertEq(t.resolver.getRecordId(_node(c, "bridge-eth")), t.resolver.getRecordId(_node(c, "best.bridge-eth")));
         assertGt(t.resolver.getRecordId(_node(c, "lowgas.swap-eth-usd")), 0);
         assertEq(t.resolver.getRecordId(_node(c, "swap-eth-usd")), t.resolver.getRecordId(_node(c, CANONICAL)));
+    }
+
+    function test_clearLeavesNoProviderAndNoAddress() public {
+        _award(alpha, beta);
+        vm.warp(_titles().getState(_labelId("best")).expiry);
+
+        vm.prank(operator);
+        t.awarder.clear("swap-eth-usd", "best");
+
+        assertEq(_text("ethtousdswap", "status"), "unresolved");
+        assertEq(_data(CANONICAL, "weights"), "");
+        assertEq(_addr(CANONICAL), address(0));
+        assertEq(uint8(_titles().getState(_labelId("best")).status), uint8(IPermissionedRegistry.Status.AVAILABLE));
+    }
+
+    function test_unlinkReturnsAnAliasToUnknown() public {
+        _award(alpha, beta);
+        bytes memory aliasName = _dns(c, "ethtousdswap");
+
+        vm.startPrank(operator);
+        t.aliases.unlink(aliasName);
+        assertEq(t.resolver.getRecordId(_node(c, "ethtousdswap")), 0);
+        assertEq(_text("ethtousdswap", "status"), "unresolved");
+        assertEq(_addr("ethtousdswap"), address(0));
+
+        // a canonical name cannot be unlinked, nor the default record
+        _expectNameInUse(_dns(c, CANONICAL));
+        t.aliases.unlink(_dns(c, CANONICAL));
+        vm.expectPartialRevert(AliasManager.InvalidName.selector);
+        t.aliases.unlink(hex"00");
+        vm.stopPrank();
+
+        vm.expectPartialRevert(Ownable.OwnableUnauthorizedAccount.selector);
+        t.aliases.unlink(_dns(c, "1st.swap-eth-usd"));
     }
 
     // Permissions
@@ -333,7 +363,7 @@ contract EnsTreeTest is Test, Ether8Tree {
         t.aliases.link(name, _node(c, CANONICAL));
         (address[] memory providers, uint32[] memory weights) = _routing(alpha, beta);
         vm.expectPartialRevert(Ownable.OwnableUnauthorizedAccount.selector);
-        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE, true);
     }
 
     function test_awardRejectsBadInput() public {
@@ -341,26 +371,26 @@ contract EnsTreeTest is Test, Ether8Tree {
 
         vm.startPrank(operator);
         vm.expectPartialRevert(TitleAwarder.NotReserved.selector);
-        t.awarder.award("swap-eth-usd", "second", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "second", providers, weights, RULE, true);
 
         weights[0] = 6999;
         vm.expectRevert(TitleAwarder.InvalidWeights.selector);
-        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE, true);
 
         weights[0] = 7000;
         providers[1] = address(0);
         vm.expectRevert(TitleAwarder.InvalidProviders.selector);
-        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE, true);
 
         providers[1] = providers[0];
         vm.expectRevert(TitleAwarder.InvalidProviders.selector);
-        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE, true);
 
         vm.expectRevert(TitleAwarder.InvalidProviders.selector);
-        t.awarder.award("swap-eth-usd", "best", new address[](0), new uint32[](0), RULE);
+        t.awarder.award("swap-eth-usd", "best", new address[](0), new uint32[](0), RULE, true);
 
         vm.expectRevert(TitleAwarder.InvalidProviders.selector);
-        t.awarder.award("swap-eth-usd", "best", new address[](17), new uint32[](17), RULE);
+        t.awarder.award("swap-eth-usd", "best", new address[](17), new uint32[](17), RULE, true);
         vm.stopPrank();
     }
 
@@ -395,7 +425,7 @@ contract EnsTreeTest is Test, Ether8Tree {
     function _award(address first, address second) internal {
         (address[] memory providers, uint32[] memory weights) = _routing(first, second);
         vm.prank(operator);
-        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE);
+        t.awarder.award("swap-eth-usd", "best", providers, weights, RULE, true);
     }
 
     function _expectNameInUse(bytes memory name) internal {
@@ -404,28 +434,5 @@ contract EnsTreeTest is Test, Ether8Tree {
 
     function _titles() internal view returns (IPermissionedRegistry) {
         return IPermissionedRegistry(address(t.rootRegistry.getSubregistry("swap-eth-usd")));
-    }
-
-    function _labelId(string memory label) internal pure returns (uint256) {
-        return uint256(keccak256(bytes(label)));
-    }
-
-    function _resolve(string memory relative, bytes memory call) internal view returns (bytes memory result) {
-        (result,) = IUniversalResolver(vm.envAddress("ENS_UNIVERSAL_RESOLVER")).resolve(_dns(c, relative), call);
-    }
-
-    function _text(string memory relative, string memory key) internal view returns (string memory) {
-        bytes memory call = abi.encodeCall(ITextResolver.text, (_node(c, relative), key));
-        return abi.decode(_resolve(relative, call), (string));
-    }
-
-    function _data(string memory relative, string memory key) internal view returns (bytes memory) {
-        bytes memory call = abi.encodeCall(IDataResolver.data, (_node(c, relative), key));
-        return abi.decode(_resolve(relative, call), (bytes));
-    }
-
-    function _addr(string memory relative) internal view returns (address) {
-        bytes memory call = abi.encodeCall(IAddrResolver.addr, (_node(c, relative)));
-        return abi.decode(_resolve(relative, call), (address));
     }
 }
