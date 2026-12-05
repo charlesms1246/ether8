@@ -1,0 +1,53 @@
+{
+  "x402Version": 2,
+  "items": [
+    {
+      "resource": "https://2captcha.x402.example.com/createTask",
+      "type": "http",
+      "x402Version": 2,
+      "lastUpdated": "2026-08-28T14:37:34.535Z",
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x6302D9e6DBB22fEC3c350551568Bb39B4b35Ad57",
+          "amount": "10000",
+          "maxTimeoutSeconds": 300
+        },
+        {
+          "scheme": "exact",
+          "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+          "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "payTo": "9246XrsAEKH6hAyEQe5PvdpUL1p5Ktj9c7ySnwQn6ois",
+          "amount": "10000",
+          "maxTimeoutSeconds": 300
+        }
+      ],
+      "metadata": {
+        "provider": { "name": "Sponge", "category": "INFRASTRUCTURE", "tags": ["captcha"] },
+        "path": "/createTask",
+        "method": "POST",
+        "description": "Create a CAPTCHA solve task",
+        "input": { "type": "http", "method": "POST", "bodyType": "json", "body": { "type": "object", "properties": {} } },
+        "output": { "type": "object", "properties": { "type": { "type": "string", "const": "json" } } }
+      }
+    },
+    {
+      "resource": "https://oracle.example.xyz/signal",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+          "amount": "50000"
+        }
+      ],
+      "metadata": { "path": "/signal", "method": "GET", "description": "BTC trading signal, updated hourly" }
+    }
+  ],
+  "pagination": { "limit": 100, "offset": 0, "total": 2 }
+}

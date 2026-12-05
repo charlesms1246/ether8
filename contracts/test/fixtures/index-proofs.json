@@ -1,0 +1,128 @@
+{
+  "main": {
+    "root": "0x0ed6267e8ce0400f10f8a58a6899a21038433185619f089a23005413bfad5211",
+    "count": 9,
+    "entries": [
+      {
+        "intent": "swap-eth-usdc",
+        "endpoint": "https://swap.example.com/api/quote",
+        "status": 0,
+        "entryHash": "0x9e3bbaf6afce5e41e8d401787268a4238ed6f21d10b3d3f6741425b3f4c6e184",
+        "proof": [
+          "0xe1a6917c67315737b1f5c1637b16162c5e9785ffcba6121ffcadbe2fe976e147",
+          "0xd8d147ccf3d9fde655c508ed9068927c2c6f3d3928b23e124f990d0048318384",
+          "0xda97a38bc08258f42cad19cb541a945e9b1b4f6a0f264e770c5278c3522e2a35",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "",
+        "endpoint": "https://verdict.example.com/api/q-verdict?x=1",
+        "status": 1,
+        "entryHash": "0x658dc082f1a0df34a48d84a899b72b6e26676787a9bc817c8393f885aa3832bf",
+        "proof": [
+          "0x0a7006b19cd47d5e86cae6cc95fa1956747f01338b666ed777350dd82afc1289",
+          "0x096c9ff689b6f6be1d150a8832c4ec2dc305dee518e0514014e610f7b60a67fe",
+          "0xda97a38bc08258f42cad19cb541a945e9b1b4f6a0f264e770c5278c3522e2a35",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "",
+        "endpoint": "https://2captcha.x402.example.com/createTask",
+        "status": 0,
+        "entryHash": "0x75a233068224c197f48f28b316ffecedaf110bdcdfc31f7839b2dbf1dc664c5b",
+        "proof": [
+          "0x6d822ac13c12ede668db1520758a6a04a7005de6a1c007f4ec08c4aec3649d5b",
+          "0x096c9ff689b6f6be1d150a8832c4ec2dc305dee518e0514014e610f7b60a67fe",
+          "0xda97a38bc08258f42cad19cb541a945e9b1b4f6a0f264e770c5278c3522e2a35",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "signal-btc",
+        "endpoint": "https://oracle.example.xyz/signal",
+        "status": 1,
+        "entryHash": "0x9f183962b518db9a02adb73247f680837782229e3b2e168cad9e75bdd5aed310",
+        "proof": [
+          "0xf227fb557a5980c577b0436d4a06d3f7bd9cd34f6c8787121783056867ab4592",
+          "0xd8d147ccf3d9fde655c508ed9068927c2c6f3d3928b23e124f990d0048318384",
+          "0xda97a38bc08258f42cad19cb541a945e9b1b4f6a0f264e770c5278c3522e2a35",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      }
+    ]
+  },
+  "single": {
+    "root": "0xf227fb557a5980c577b0436d4a06d3f7bd9cd34f6c8787121783056867ab4592",
+    "count": 1,
+    "entries": [
+      {
+        "intent": "swap-eth-usdc",
+        "endpoint": "https://swap.example.com/api/quote",
+        "status": 0,
+        "entryHash": "0x9e3bbaf6afce5e41e8d401787268a4238ed6f21d10b3d3f6741425b3f4c6e184",
+        "proof": []
+      }
+    ]
+  },
+  "odd": {
+    "root": "0x4ceed81f7b2f5154ffad181599bc5c22464c5d35a5852303079256dbb9ca4d98",
+    "count": 5,
+    "entries": [
+      {
+        "intent": "swap-eth-usdc",
+        "endpoint": "https://swap.example.com/api/quote",
+        "status": 0,
+        "entryHash": "0x9e3bbaf6afce5e41e8d401787268a4238ed6f21d10b3d3f6741425b3f4c6e184",
+        "proof": [
+          "0xe1a6917c67315737b1f5c1637b16162c5e9785ffcba6121ffcadbe2fe976e147",
+          "0xd8d147ccf3d9fde655c508ed9068927c2c6f3d3928b23e124f990d0048318384",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "",
+        "endpoint": "https://verdict.example.com/api/q-verdict?x=1",
+        "status": 1,
+        "entryHash": "0x658dc082f1a0df34a48d84a899b72b6e26676787a9bc817c8393f885aa3832bf",
+        "proof": [
+          "0x0a7006b19cd47d5e86cae6cc95fa1956747f01338b666ed777350dd82afc1289",
+          "0x096c9ff689b6f6be1d150a8832c4ec2dc305dee518e0514014e610f7b60a67fe",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "",
+        "endpoint": "https://2captcha.x402.example.com/createTask",
+        "status": 0,
+        "entryHash": "0x75a233068224c197f48f28b316ffecedaf110bdcdfc31f7839b2dbf1dc664c5b",
+        "proof": [
+          "0x6d822ac13c12ede668db1520758a6a04a7005de6a1c007f4ec08c4aec3649d5b",
+          "0x096c9ff689b6f6be1d150a8832c4ec2dc305dee518e0514014e610f7b60a67fe",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "signal-btc",
+        "endpoint": "https://oracle.example.xyz/signal",
+        "status": 1,
+        "entryHash": "0x9f183962b518db9a02adb73247f680837782229e3b2e168cad9e75bdd5aed310",
+        "proof": [
+          "0xf227fb557a5980c577b0436d4a06d3f7bd9cd34f6c8787121783056867ab4592",
+          "0xd8d147ccf3d9fde655c508ed9068927c2c6f3d3928b23e124f990d0048318384",
+          "0xe4c57fc3e0737e7231b513ba6a4e21858f0be82f9649941f1df5b16278592c91"
+        ]
+      },
+      {
+        "intent": "",
+        "endpoint": "uniswap-v3",
+        "status": 0,
+        "entryHash": "0x5a66ba0da886f704952c302d83b8a8cdf89179217141a3484a6bdcd32e5bd57c",
+        "proof": [
+          "0x0c797155a834f4c072a750379cb83bc2a27148f91e7031ecfca3f1cf067b5504"
+        ]
+      }
+    ]
+  }
+}
