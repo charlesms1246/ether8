@@ -1,0 +1,11 @@
+{
+  "name": "@ether8/vectors",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sign": "node sign-ensip28.mjs ../../lean/vectors/ensip28.spec.json"
+  },
+  "dependencies": {
+    "viem": "^2"
+  }
+}
