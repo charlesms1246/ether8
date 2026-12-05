@@ -1,0 +1,8 @@
+{
+  "requests": [
+    { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "quote_swap", "arguments": { "amountInWei": "1000000000000000" } } },
+    { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "quote_swap", "arguments": { "amountInWei": "5000000000000000" } } },
+    { "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "quote_swap", "arguments": { "amountInWei": "20000000000000000" } } }
+  ],
+  "shape": { "jsonrpc": "string", "result": "object" }
+}
