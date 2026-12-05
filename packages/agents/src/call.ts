@@ -1,0 +1,113 @@
+// A probe is a real paid call, made the way a buyer makes one, from an account used once.
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { type Address, type LocalAccount } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import type { Sample } from "./measure.ts";
+
+// Key layout under the agent mnemonic, m/44'/60'/account'/0/index:
+// account 1 holds the probers' own keys; accounts 100 and up hold probe payers, one per prober.
+// account 2 is the pool that funds payers: never a registered prober's own account
+export const PROBER_ACCOUNT = 1;
+export const POOL_ACCOUNT = 2;
+export const PAYER_ACCOUNT_BASE = 100;
+export const MAX_CALLS_PER_EPOCH = 128;
+
+/** A payer never reused: one per prober slot, epoch and call. */
+export function payer(mnemonic: string, slot: number, epoch: bigint, call: number): LocalAccount {
+  if (call >= MAX_CALLS_PER_EPOCH) throw new Error("too many probe calls in one epoch");
+  return mnemonicToAccount(mnemonic, {
+    accountIndex: PAYER_ACCOUNT_BASE + slot,
+    addressIndex: Number(epoch) * MAX_CALLS_PER_EPOCH + call,
+  });
+}
+
+// Hard limits on funding, in USDC base units.
+export const MAX_FUND_PER_PAYER = 100_000n;
+export const MAX_FUND_PER_RUN = 5_000_000n;
+
+/** The payers to fund for `epochs` epochs from `first`, in random order. */
+export function fundingPlan(
+  mnemonic: string,
+  slot: number,
+  first: bigint,
+  epochs: number,
+  payersPerEpoch: number,
+  amount: bigint,
+  random: (below: number) => number,
+): Address[] {
+  if (!(epochs >= 1 && payersPerEpoch >= 1)) throw new Error("nothing to fund");
+  if (amount <= 0n || amount > MAX_FUND_PER_PAYER) throw new Error("amount per payer out of range");
+  if (amount * BigInt(epochs * payersPerEpoch) > MAX_FUND_PER_RUN) throw new Error("more than one run may send");
+  const payers = Array.from({ length: epochs }, (_, e) =>
+    Array.from({ length: payersPerEpoch }, (_, call) => payer(mnemonic, slot, first + BigInt(e), call).address),
+  ).flat();
+  // so that the order of the transfers says nothing about the order of the probes
+  for (let i = payers.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [payers[i], payers[j]] = [payers[j], payers[i]];
+  }
+  return payers;
+}
+
+export type PayLimits = {
+  /** CAIP-2 chain of the payment, e.g. eip155:11155111. */
+  network: `eip155:${number}`;
+  asset: Address;
+  /** Highest amount a probe pays, in the asset's base units. */
+  maxPrice: bigint;
+  timeoutMs: number;
+};
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+async function readJson(response: Response): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new Error("response too large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+/** POST `request`, paying through x402 if asked. Any failure is an unavailable sample. */
+export async function paidCall(
+  url: string,
+  request: unknown,
+  account: LocalAccount,
+  limits: PayLimits,
+): Promise<Sample> {
+  // The provider names the price, so refuse anything above the limit or in another asset.
+  const client = new x402Client()
+    .register(limits.network, new ExactEvmScheme(account))
+    // The client's own spend controls refuse assets it does not know unless they are listed.
+    .setSpendControls({
+      allowedAssets: [
+        { network: limits.network, asset: limits.asset, maxAmountPerPayment: String(limits.maxPrice) },
+      ],
+    })
+    // Its defaults would still let another known stablecoin through, so pin the asset too.
+    .registerPolicy((_version, offers) =>
+      offers.filter(
+        (o) => o.asset.toLowerCase() === limits.asset.toLowerCase() && BigInt(o.amount) <= limits.maxPrice,
+      ),
+    );
+  const start = performance.now();
+  const latencyMs = () => performance.now() - start;
+  try {
+    const response = await wrapFetchWithPayment(fetch, client)(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+      redirect: "error",
+      signal: AbortSignal.timeout(limits.timeoutMs),
+    });
+    if (!response.ok) return { ok: false, latencyMs: latencyMs() };
+    const body = await readJson(response);
+    return { ok: true, latencyMs: latencyMs(), body };
+  } catch {
+    return { ok: false, latencyMs: latencyMs() };
+  }
+}

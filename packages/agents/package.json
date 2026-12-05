@@ -1,0 +1,22 @@
+{
+  "name": "@ether8/agents",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./prober": "./src/prober.ts"
+  },
+  "scripts": {
+    "prober": "node --dns-result-order=ipv4first src/cli.ts",
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@x402/evm": "~2.33.0",
+    "@x402/fetch": "~2.33.0",
+    "viem": "^2.48.11"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
