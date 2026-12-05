@@ -266,6 +266,9 @@ structure Trace where
   weights : List Nat
   /-- Per order, the providers the buyer's constraints rule out. -/
   excluded : List (List Nat)
+  /-- Per order, the providers out of the routing set (health, capacity, slash):
+  they neither accrue nor win, and their credit stays frozen. Missing = none. -/
+  removed : List (List Nat) := []
 
 def freeOrders (k : Nat) : List (List Nat) := List.replicate k []
 
@@ -280,22 +283,33 @@ def traces : List Trace :=
       excluded := List.replicate 6 [0] ++ freeOrders 6 },
     { id := "mixed_exclusions", weights := [4, 3, 2, 1, 1],
       excluded := [[], [0], [0, 1], [], [0, 1, 2], [3], [], [4, 3], [], [0], [], []] },
-    { id := "nobody_allowed", weights := [2, 0, 1], excluded := [[], [0, 2], [], []] } ]
+    { id := "nobody_allowed", weights := [2, 0, 1], excluded := [[], [0, 2], [], []] },
+    { id := "leaves_and_returns", weights := [3, 2, 1], excluded := freeOrders 14,
+      removed := freeOrders 2 ++ List.replicate 4 [1] ++ freeOrders 8 },
+    { id := "toggles_every_other_order", weights := [1, 1, 1], excluded := freeOrders 12,
+      removed := (List.replicate 6 [[], [2]]).flatten },
+    { id := "removed_and_excluded", weights := [4, 3, 2, 1],
+      excluded := [[], [], [1], [], [1], [], [], []],
+      removed := [[], [0], [0], [0], [], [], [], []] } ]
 
 def traceJson (t : Trace) : Json :=
   let n := t.weights.length
   let w : Nat → Nat := fun i => t.weights.getD i 0
-  let rec go (credits : List Int) : List (List Nat) → List Json
+  let nats (l : List Nat) : Json := .arr (l.map (fun (i : Nat) => Json.num i)).toArray
+  let rec go (j : Nat) (credits : List Int) : List (List Nat) → List Json
     | [] => []
     | x :: rest =>
+      let out := t.removed.getD j []
+      let active : Nat → Nat := fun i => if out.contains i then 0 else w i
       let o : Ether8.Swrr.Order := fun i => !x.contains i
-      let after := stepList n w o credits
-      Json.mkObj [("excluded", .arr (x.map (fun (i : Nat) => Json.num i)).toArray),
-        ("winner", match pickList n w o credits with | some p => Json.num p | none => .null),
-        ("credits", .arr (after.map (fun c => Json.str (toString c))).toArray)] :: go after rest
+      let after := stepList n active o credits
+      Json.mkObj [("excluded", nats x), ("removed", nats out),
+        ("winner", match pickList n active o credits with | some p => Json.num p | none => .null),
+        ("credits", .arr (after.map (fun c => Json.str (toString c))).toArray)]
+        :: go (j + 1) after rest
   Json.mkObj [("id", .str t.id),
     ("weights", .arr (t.weights.map (fun (x : Nat) => Json.num x)).toArray),
-    ("orders", .arr (go (List.replicate n 0) t.excluded).toArray)]
+    ("orders", .arr (go 0 (List.replicate n 0) t.excluded).toArray)]
 
 def swrrJson : Json :=
   Json.mkObj [("schema", Json.num 1), ("traces", .arr (traces.map traceJson).toArray)]
