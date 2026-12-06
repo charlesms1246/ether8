@@ -223,6 +223,25 @@ scripts/            vectors.sh, conformance.sh
 web/                Next.js site
 ```
 
+## Test results
+
+Measured on main on 2026-12-06 (`.env` loaded; the Sepolia-fork suites read live state):
+
+| Suite | Result |
+|---|---|
+| Foundry (`contracts/`, 15 suites including Sepolia-fork suites) | 187 passed, 0 failed |
+| `packages/ensip28` | 58 passed |
+| `packages/agents` (keeper, prober, providers, admin action, sponsored steps) | 56 passed |
+| `packages/indexer` | 56 passed, 2 opt-in live tests skipped |
+| `packages/watcher` | 28 passed |
+| `packages/gateway` | 26 passed |
+| `packages/sdk` | 22 passed, 3 opt-in live tests skipped |
+| `packages/names` | 11 passed |
+| `packages/replayer` | 9 passed |
+| Lean (`lake build Ether8`) | 72 theorems, no `sorry`, `admit` or `axiom` |
+
+The Sepolia-fork suites fork a recent block from a public RPC pool. When a lagging node is asked for that block, `setUp` can fail with "block not found"; a rerun passes. That happened once during this measurement.
+
 ## How to run
 
 You need Foundry, Node 24 and elan. Put the variables below in a `.env` file. It is git-ignored; never commit keys.
