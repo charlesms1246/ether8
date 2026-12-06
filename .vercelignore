@@ -1,0 +1,13 @@
+# Upload only the site and the packages it builds from (web/.npmrc install-links copies them).
+/*
+!/web
+!/packages
+/packages/*
+!/packages/names
+!/packages/ensip28
+!/packages/sdk
+**/node_modules
+**/.next
+web/.vercel
+**/out
+**/*.log
