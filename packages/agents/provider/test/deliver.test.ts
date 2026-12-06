@@ -263,6 +263,9 @@ test("what was found about an order is reused for a while, an unknown id too", a
   // reuse is on here: it is the default
   for (let i = 0; i < 5; i++) assert.deepEqual(await deliver(id(2)), { kind: "unknown" });
   assert.equal(searches, 1);
+  // an order that was not seen yet is looked for again within seconds, not a minute
+  const later = delivery({ label: "alpha", account, chainId: 11155111, hook, orders: { ...orders, find: async () => null }, quote });
+  assert.deepEqual(await later(id(1)), { kind: "unknown" });
   for (let i = 0; i < 5; i++) served(await deliver(id(1)));
   assert.equal(searches, 2);
   assert.equal(state.sends.length, 1);
@@ -293,4 +296,24 @@ test("order requests past the cap are told to come back", async () => {
   assert.equal(statuses.filter((s) => s === 429).length, 4);
   server.close();
   void state;
+});
+
+test("with reuse off every call asks the chain, and an unknown order is asked again once its short wait is over", async () => {
+  const { orders } = world();
+  let searches = 0;
+  const counting: Orders = { ...orders, find: async () => (searches++, null) };
+  const off = delivery({ label: "alpha", account, chainId: 11155111, hook, orders: counting, quote, reuse: 0 });
+  await off(id(1));
+  await off(id(1));
+  assert.equal(searches, 2);
+
+  searches = 0;
+  // 5 s of the default, scaled to 20 ms
+  const brief = delivery({ label: "alpha", account, chainId: 11155111, hook, orders: counting, quote, reuse: 0.004 });
+  await brief(id(1));
+  await brief(id(1));
+  assert.equal(searches, 1);
+  await new Promise((done) => setTimeout(done, 40));
+  await brief(id(1));
+  assert.equal(searches, 2);
 });
