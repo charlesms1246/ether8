@@ -9,6 +9,7 @@ import type { Provider } from "@/lib/providers";
 import { validateQuery } from "@/lib/query";
 import type { Search } from "@/lib/search";
 import { BoardTarget } from "./board-target";
+import { IntentResults } from "./intent-results";
 import { Addr, Badge, KV, NameLink, Section, Unavailable, Weights, time, TableWrap } from "./ui";
 
 /** SearchResolver index entry statuses (SearchResolver.sol: listed 0 < live 1 < routable 2). */
@@ -213,32 +214,43 @@ export async function Answer({ query }: { query: string }) {
 
   const readAs = canonical && canonical !== s.name;
   return (
-    <Card
-      before={
-        readAs ? (
-          <p className="read-as">
-            Read as <Corrected typed={s.name} canonical={canonical} />
-            <span className="sr-only"> (the corrected part is marked)</span>
-          </p>
-        ) : null
-      }
-      title={<NameText name={canonical ?? s.name} />}
-    >
-      {body}
-      <div className={live ? "answer-actions" : "answer-actions no-use"}>
-        {live ? (
-          <Link className="button" href={`/connect?intent=${encodeURIComponent(live.intent)}`}>
-            Use this
-          </Link>
-        ) : null}
-        <details className="more">
-          <summary className="button-quiet">Details</summary>
-          <div className="path">
-            <Detail s={s} typed={typed} labels={labels} provider={provider} />
-          </div>
-        </details>
-      </div>
-    </Card>
+    <>
+      <Card
+        before={
+          readAs ? (
+            <p className="read-as">
+              Read as <Corrected typed={s.name} canonical={canonical} />
+              <span className="sr-only"> (the corrected part is marked)</span>
+            </p>
+          ) : null
+        }
+        title={<NameText name={canonical ?? s.name} />}
+      >
+        {body}
+        <div className={live ? "answer-actions" : "answer-actions no-use"}>
+          {live ? (
+            <Link className="button" href={`/connect?intent=${encodeURIComponent(live.intent)}`}>
+              Use this
+            </Link>
+          ) : null}
+          <details className="more">
+            <summary className="button-quiet">Details</summary>
+            <div className="path">
+              <Detail s={s} typed={typed} labels={labels} provider={provider} />
+            </div>
+          </details>
+        </div>
+      </Card>
+      {canonical && parsed?.match ? (
+        <IntentResults
+          intent={parsed.intent}
+          mainName={canonical}
+          routed={live ? live.providers : null}
+          labels={labels}
+          providers={providers.ok ? providers.value.providers : null}
+        />
+      ) : null}
+    </>
   );
 }
 

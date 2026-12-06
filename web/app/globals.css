@@ -1006,6 +1006,61 @@ td.below {
   background: var(--accent);
 }
 
+/*
+ * Intent results under the answer card: compact sections, one row per item (name, what, badges),
+ * like the rest of a results page. Secondary results are never cards.
+ */
+.results {
+  text-align: left;
+  margin-top: var(--s3);
+  display: grid;
+  gap: var(--s3);
+  animation: appear var(--fade) ease-out;
+}
+.result-section h2 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 var(--s1);
+}
+.result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.result-row {
+  display: grid;
+  grid-template-columns: 13rem 1fr auto;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2.5rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.result-row > * {
+  min-width: 0;
+}
+.result-row > a,
+.result-row > span:first-child {
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 24px;
+}
+.result-what {
+  font-size: 0.875rem;
+}
+.result-badges {
+  display: flex;
+  gap: 0.25rem;
+  justify-content: flex-end;
+}
+.result-note {
+  margin: var(--s1) 0 0;
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));

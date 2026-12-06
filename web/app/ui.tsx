@@ -77,10 +77,10 @@ export function Block({ n }: { n: bigint | number }) {
   );
 }
 
-export function NameLink({ name }: { name: string }) {
+export function NameLink({ name, label }: { name: string; /** Shown instead of the full name. */ label?: string }) {
   return (
-    <Link className="mono" href={`/?q=${encodeURIComponent(name)}`}>
-      {name}
+    <Link className="mono" href={`/?q=${encodeURIComponent(name)}`} title={label ? name : undefined}>
+      {label ?? name}
     </Link>
   );
 }
