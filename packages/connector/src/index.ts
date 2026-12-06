@@ -6,7 +6,12 @@
 //   const connector = createConnector(configFromEnv());
 //   export const POST = (req: Request) => connector.handler(req);
 //   export const OPTIONS = POST;
-// (`GET` answers 405: it is stateless and opens no stream.)
+// (`GET` answers 405: it is stateless and opens no stream.) Behind proxies, set CONNECTOR_TRUSTED_HOPS.
+//
+// Tested: offline on a fake chain, live read-only, and the bid path on a Sepolia fork (test/sale.fork.test.ts)
+// against the real CCA and EligibilityHook, including a partly filled bid. NOT tested: the v4 market's
+// `saleStatus`, `routable` and permissionless `open` (prepare_open, the `routable` check): no v4 market is
+// deployed yet, so that seam is written to the interface only.
 export { type Config, configFromEnv } from "./config.ts";
 export { type Connector, MAX_OUTPUT, clientIp, createConnector, tools } from "./server.ts";
 export { type Ctx, createCtx } from "./ctx.ts";

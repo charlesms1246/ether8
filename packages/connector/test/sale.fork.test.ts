@@ -43,8 +43,8 @@ const INTENT = "swap-eth-usd";
 const KEY = keccak256(toBytes(INTENT));
 const ONE = 1n << 96n;
 const TICK = ONE / 10_000n;
-// the terms of the live M6 run: small, so the test USDC goes far
-const terms = { units: 1000n * 10n ** 6n, floorPrice: 100n * TICK, tickSpacing: TICK, requiredRaised: 500_000n, cap: 2_000_000n, minBid: 200_000n, probationEpochs: 1n };
+// small, so the test USDC goes far: at the floor the 100 units are worth 1 USDC, which two bids of 2 USDC together oversubscribe
+const terms = { units: 100n * 10n ** 6n, floorPrice: 100n * TICK, tickSpacing: TICK, requiredRaised: 500_000n, cap: 2_000_000n, minBid: 200_000n, probationEpochs: 1n };
 /** The most blocks a sale runs in these tests; fewer if the epoch is nearly over. Each block is 12 s on the fork's clock. */
 const MAX_BLOCKS = 14n;
 const MIN_BLOCKS = 10n;
@@ -105,6 +105,7 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
   let anvil: ReturnType<typeof createTestClient>;
   let connector: ReturnType<typeof createConnector>;
   const operator = privateKeyToAccount(generatePrivateKey()); // a provider's bidding account, once listed
+  const second = privateKeyToAccount(generatePrivateKey()); // another account of the same provider, bidding lower
   const stranger = privateKeyToAccount(generatePrivateKey()); // an account no provider lists
   let provider: Address;
   let market: Address;
@@ -189,7 +190,7 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
     // an account that holds test USDC to fund the bidders: the market's owner
     usdcHolder = marketOwner;
     for (const who of [marketOwner]) await anvil.setBalance({ address: who, value: parseEther("10") });
-    for (const who of [operator.address, stranger.address]) await anvil.setBalance({ address: who, value: parseEther("10") });
+    for (const who of [operator.address, second.address, stranger.address]) await anvil.setBalance({ address: who, value: parseEther("10") });
     await anvil.impersonateAccount({ address: marketOwner });
 
     // the first provider of the intent that holds a name: the one that bids
@@ -216,16 +217,19 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
       decodeAbiParameters([{ type: "bytes" }], await client.readContract({ address: resolver, abi: resolverAbi, functionName: "resolve", args: [name, encodeFunctionData({ abi: resolverAbi, functionName: "data", args: [node, k] })] }))[0];
     const listed = await read(key);
     assert.ok(listed.length > 2, "the provider already lists its own account");
-    // the existing accounts stay; the operator is added, with a consent only it can sign
-    await sendAs(provider, resolver, encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [name, key, `${listed}${operator.address.slice(2).padStart(64, "0")}` as Hex] }));
+    // the existing accounts stay; the operators are added, each with a consent only it can sign
+    const operators = [operator, second];
+    await sendAs(provider, resolver, encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [name, key, `${listed}${operators.map((o) => o.address.slice(2).padStart(64, "0")).join("")}` as Hex] }));
     const expiresAt = (await client.getBlock()).timestamp + 86_400n;
-    const hash = consentHash({ recordsChainId: BigInt(sepolia.id), node, accountChainId: BigInt(sepolia.id), now: 0n }, operator.address, expiresAt);
-    const consent = encodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], [expiresAt, await operator.sign({ hash })]);
-    await sendAs(provider, resolver, encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [name, `${key}[${operator.address.toLowerCase()}]`, consent] }));
+    for (const o of operators) {
+      const hash = consentHash({ recordsChainId: BigInt(sepolia.id), node, accountChainId: BigInt(sepolia.id), now: 0n }, o.address, expiresAt);
+      const consent = encodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], [expiresAt, await o.sign({ hash })]);
+      await sendAs(provider, resolver, encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [name, `${key}[${o.address.toLowerCase()}]`, consent] }));
+    }
 
     // USDC for both bidders, from the market's owner
     const erc = parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]);
-    for (const who of [operator.address, stranger.address]) {
+    for (const who of [operator.address, second.address, stranger.address]) {
       await sendAs(usdcHolder, usdc, encodeFunctionData({ abi: erc, functionName: "transfer", args: [who, 3_000_000n] }));
     }
   });
@@ -320,6 +324,19 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
     assert.equal((inner.args![0] as string).toLowerCase(), stranger.address.toLowerCase(), "the reason the check gave, from the hook itself");
   });
 
+  test("a second eligible account bids lower, across several ticks, so that its bid ends partly filled", async () => {
+    // 1.2 USDC at up to 0.02 and 0.8 USDC at up to 0.015 for 100 units worth 1 USDC at the floor: demand
+    // outruns supply until the price is 0.015, where the first bid alone (80 units) no longer does
+    const r = await call("prepare_bid", { ...bid(second.address, "800000"), maxPrice: "0.015" });
+    assert.equal(r.status, "ok", JSON.stringify(r));
+    for (const step of r.steps) assert.equal((await sendStep(second, step)).status, "success", step.description);
+    assert.equal((await call("auction_status", { intent: INTENT })).sales[0].bidCount, 2);
+    const bids = parseAbi(["function bids(uint256) view returns ((uint64 startBlock, uint24 startCumulativeMps, uint64 exitedBlock, uint256 maxPrice, address owner, uint256 amountQ96, uint256 tokensFilled))"]);
+    const lower = await client.readContract({ address: auction, abi: bids, functionName: "bids", args: [1n] });
+    assert.equal(lower.maxPrice, 150n * TICK, "0.015 is 150 ticks above zero, 50 above the floor");
+    assert.equal(lower.amountQ96 >> 96n, 800_000n);
+  });
+
   test("prepare_exit_and_claim: refused while the auction runs; after its end, checkpoint, exit and claim succeed", async () => {
     const early = await call("prepare_exit_and_claim", { intent: INTENT, bidId: "0" });
     assert.equal(early.code, "auction_not_over");
@@ -347,5 +364,52 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
     assert.ok(held > 0n, "the units went to the provider that owns the bid");
     // the auction zeroes a claimed bid's fill: a second look finds nothing left to claim
     assert.equal((await call("prepare_exit_and_claim", { intent: INTENT, bidId: "0" })).code, "nothing_to_claim");
+  });
+
+  test("a partly filled bid: exitPartiallyFilledBid with the checkpoint hints, the refund is the unfilled part, and the claim follows", async () => {
+    const bids = parseAbi(["function bids(uint256) view returns ((uint64 startBlock, uint24 startCumulativeMps, uint64 exitedBlock, uint256 maxPrice, address owner, uint256 amountQ96, uint256 tokensFilled))"]);
+    const usdcBalance = parseAbi(["function balanceOf(address) view returns (uint256)"]);
+    const bidOne = await client.readContract({ address: auction, abi: bids, functionName: "bids", args: [1n] });
+    const maxPrice = bidOne.maxPrice;
+
+    const r = await call("prepare_exit_and_claim", { intent: INTENT, bidId: "1" });
+    assert.equal(r.status, "ok", JSON.stringify(r));
+    assert.equal(r.ready, true);
+    const decoded = r.steps.map((s: any) => decodeFunctionData({ abi: abi.auction, data: s.data }));
+    assert.deepEqual(decoded.map((d: any) => d.functionName), ["exitPartiallyFilledBid", "claimTokens"]);
+    const [, lastFull, outbid] = decoded[0].args as [bigint, bigint, bigint];
+
+    // the hints, found again by reading every checkpoint from the end back to the first
+    const chain: { block: bigint; price: bigint }[] = [];
+    for (let b = await client.readContract({ address: auction, abi: abi.auction, functionName: "lastCheckpointedBlock" }); b !== 0n; ) {
+      const c = await client.readContract({ address: auction, abi: abi.auction, functionName: "checkpoints", args: [b] });
+      chain.unshift({ block: b, price: c.clearingPrice });
+      b = c.prev;
+    }
+    const prices = new Set(chain.map((c) => c.price));
+    assert.ok(prices.size >= 3, `the price moved over several ticks: ${[...prices].map((p) => Number(p / TICK))}`);
+    const wantFull = chain.filter((c) => c.price < maxPrice).at(-1)!.block;
+    const after = chain.filter((c) => c.block > wantFull && c.price > maxPrice)[0];
+    assert.equal(lastFull, wantFull, "the last checkpoint below the bid's price");
+    assert.equal(outbid, after?.block ?? 0n, "the first checkpoint above it, or 0 if the price only reached it");
+    assert.ok(chain.at(-1)!.price >= maxPrice - TICK, "the sale did clear near the lower bid's price");
+
+    // the exit: the refund is what the bid did not spend; what it spent is bounded by what it was filled at
+    const before = await client.readContract({ address: usdc, abi: usdcBalance, functionName: "balanceOf", args: [provider] });
+    assert.equal((await sendStep(stranger, r.steps[0])).status, "success");
+    const refund = (await client.readContract({ address: usdc, abi: usdcBalance, functionName: "balanceOf", args: [provider] })) - before;
+    const exited = await client.readContract({ address: auction, abi: bids, functionName: "bids", args: [1n] });
+    const amount = bidOne.amountQ96 >> 96n;
+    const spent = amount - refund;
+    assert.ok(refund > 0n && refund < amount, `partly filled: refund ${refund} of ${amount}`);
+    assert.ok(exited.tokensFilled > 0n, "some units were bought");
+    assert.ok(spent <= (exited.tokensFilled * maxPrice) / ONE + 1n, "it never pays above its own price");
+    assert.ok(spent >= (exited.tokensFilled * terms.floorPrice) / ONE, "and never below the floor");
+
+    assert.equal((await sendStep(stranger, r.steps[1])).status, "success");
+    const sale = await client.readContract({ address: market, abi: abi.market, functionName: "sales", args: [KEY, (await call("auction_status", { intent: INTENT })).sales[0].saleEpoch] });
+    const held = await client.readContract({ address: sale[1], abi: units, functionName: "balanceOf", args: [provider] });
+    assert.ok(held >= exited.tokensFilled, "the units of both bids are with the provider");
+    assert.equal((await call("prepare_exit_and_claim", { intent: INTENT, bidId: "1" })).code, "nothing_to_claim");
   });
 });
