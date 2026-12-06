@@ -605,6 +605,22 @@ contract RouteHookTest is RouteBase {
         assertEq(weights[1], 3333);
     }
 
+    /// @dev DC27-d: a snapshot waits for this epoch's publication, and a ranking published for an
+    ///      earlier epoch is no ground for it.
+    function test_syncNeedsThisEpochsPublication() public {
+        _nextEpoch();
+        address[] memory ranked = new address[](1);
+        ranked[0] = address(this);
+        ranker.publish(intentKey, _epoch() - 1, ranked, _equalWeights(1));
+        vm.expectRevert(RouteSync.NotPublished.selector);
+        hook.sync(INTENT);
+
+        ranker.publish(intentKey, _epoch(), ranked, _equalWeights(1));
+        hook.sync(INTENT);
+        (uint64 epoch,,,,,,,) = hook.routing(INTENT);
+        assertEq(epoch, _epoch());
+    }
+
     function test_syncOncePerPublishedEpoch() public {
         vm.expectRevert(RouteHook.AlreadySynced.selector);
         hook.sync(INTENT);
