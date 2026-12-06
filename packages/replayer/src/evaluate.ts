@@ -12,7 +12,8 @@ export type EpochEval = {
   pairwise: number | null;
   /** The best scored provider's score less the top-ranked scored provider's; 0 is a right call. */
   regret: number | null;
-  /** The top-ranked scored provider scored highest: strictly, or tied with another. */
+  /** The top-ranked scored provider scored highest: strictly, or tied with another. Null when the
+   *  two largest weights are equal, so there was no top pick. */
   top: "held" | "tied" | "missed" | null;
   /** Published providers that got no score in that epoch. */
   unscored: number;
@@ -75,12 +76,14 @@ export function evaluate(ranker: readonly Event[], scores: readonly Event[], hoo
     const scores = ranked.map((r: { s: number }) => r.s);
     const best = Math.max(...scores);
     const judged = ranked.length >= 2;
+    const topPick = judged && ranked[0].w !== ranked[1].w;
     epochs.push({
       intent: e.args.intent,
       epoch: BigInt(e.args.epoch),
       pairwise: judged ? pairwise(ranked) : null,
-      regret: judged ? best - scores[0] : null,
-      top: !judged ? null : scores[0] < best ? "missed" : scores.indexOf(best, 1) > 0 ? "tied" : "held",
+      // Equal top weights split traffic evenly: the ranking made no top pick to judge.
+      regret: !topPick ? null : best - scores[0],
+      top: !topPick ? null : scores[0] < best ? "missed" : scores.indexOf(best, 1) > 0 ? "tied" : "held",
       unscored: order.length - ranked.length,
     });
   }

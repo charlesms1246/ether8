@@ -57,6 +57,15 @@ test("an epoch with fewer than two scored providers is not judged", () => {
   assert.equal(e.unscored, 1);
 });
 
+test("equal top weights make no top pick", () => {
+  const ranker = [ev("Published", { intent: "0x01", epoch: 7n, providers: [A, B], weights: [5000, 5000] })];
+  const scores = [ev("Scored", { epoch: 7n, provider: A, score: 1000 }), ev("Scored", { epoch: 7n, provider: B, score: 9000 })];
+  const [e] = evaluate(ranker, scores, []).epochs;
+  assert.equal(e.top, null);
+  assert.equal(e.regret, null);
+  assert.equal(e.pairwise, null);
+});
+
 test("empty publications are skipped", () => {
   assert.equal(evaluate([ev("Published", { intent: "0x01", epoch: 1n, providers: [], weights: [] })], [], []).epochs.length, 0);
 });
