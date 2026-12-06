@@ -12,6 +12,7 @@ import {
   PROBER_ACCOUNT,
   PROVIDER_ACCOUNT,
   fundingPlan,
+  funded,
   topUp,
   paidCall,
   payer,
@@ -239,4 +240,36 @@ test("funding skips payers already funded and never resends what may still be mi
   const second = await topUp(payers, 10n, funds, 2);
   assert.deepEqual(transfers, [payers[2]]);
   assert.deepEqual(second.unfunded, [payers[2]]);
+});
+
+test("a payer found unfunded is paid for from the pool before its probe, within one budget", async () => {
+  const [a, b, c, d]: Address[] = [1, 2, 3, 4].map((i) => `0x${String(i).padStart(40, "0")}` as Address);
+  const balances = new Map<Address, bigint>([[a, 10n]]);
+  const transfers: Address[] = [];
+  const funds = {
+    idle: async () => {},
+    balance: async (of: Address) => balances.get(of) ?? 0n,
+    transfer: async (to: Address) => {
+      transfers.push(to);
+      if (to === c) throw new Error("the pool is empty");
+      // d's transfer never settles, and b's takes a while to be mined
+      if (to === d) return new Promise(() => {});
+      if (to === b) await new Promise((done) => setTimeout(done, 30));
+      balances.set(to, 10n);
+    },
+  };
+  const quick = { budgetMs: 200, pollMs: 10 };
+  const ask = (who: Address, over = {}) => funded(who, 10n, { ...funds, ...over }, quick.budgetMs, quick.pollMs);
+  assert.equal(await ask(a), 10n);
+  assert.deepEqual(transfers, []);
+  assert.equal(await ask(b), 10n);
+  assert.deepEqual(transfers, [b]);
+  // the pool cannot pay: the balance says so, nothing throws
+  assert.equal(await ask(c), 0n);
+  // a transfer that never settles costs the budget and no more
+  const started = Date.now();
+  assert.equal(await ask(d), 0n);
+  assert.ok(Date.now() - started < 400, String(Date.now() - started));
+  // a node that cannot be asked counts as unfunded
+  assert.equal(await ask(a, { balance: async () => { throw new Error("rpc down"); } }), 0n);
 });

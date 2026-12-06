@@ -92,6 +92,28 @@ export async function topUp(payers: readonly Address[], amount: bigint, funds: F
   return { sent, unfunded: await lacking(failed), error };
 }
 
+/**
+ * What `payer` holds, after paying `amount` to it from the pool if it held less. A prober that
+ * misses a commit is benched, and a ranking with too few reveals is empty, so a payer left
+ * unfunded by a slow funding pass is paid for here, and the probe made. The whole of it fits in one
+ * `budgetMs`, which a probe started late in a round can afford: the transfer is not waited for, its
+ * effect on the balance is, and the answer is the balance when the time is up. A failure to pay is
+ * not an error: the balance then says it, and the probe is skipped.
+ */
+export async function funded(payer: Address, amount: bigint, funds: Funds, budgetMs = 10_000, pollMs = 1_000): Promise<bigint> {
+  const held = (): Promise<bigint> => funds.balance(payer).catch(() => 0n);
+  const before = await held();
+  if (before >= amount) return before;
+  const deadline = Date.now() + budgetMs;
+  // left to finish, or fail, on its own: the pool's queue is not this probe's to cancel
+  void topUp([payer], amount, funds, 1).catch(() => {});
+  for (;;) {
+    const now = await held();
+    if (now >= amount || Date.now() + pollMs > deadline) return now;
+    await new Promise((done) => setTimeout(done, pollMs));
+  }
+}
+
 export type PayLimits = {
   /** CAIP-2 chain of the payment, e.g. eip155:11155111. */
   network: `eip155:${number}`;
