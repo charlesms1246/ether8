@@ -1,6 +1,7 @@
 // The sponsored Uniswap auction for one intent, laid out as a trading terminal: the header strip,
 // the clearing price chart, the demand ladder and bids, the bid panel, and tabs underneath. Every
 // value is read from chain; with no open sale the page says so and shows the last one.
+import { DICTIONARY } from "@ether8/names";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -30,6 +31,8 @@ const PHASE: Record<Phase, string> = {
   none: "No sale",
 };
 const SECONDS_PER_BLOCK = 12;
+/** The qualifier of the title the market sells (the dictionary's sponsored one). */
+const SPONSORED = Object.keys(DICTIONARY.qualifiers.sponsored)[0] ?? "featured";
 
 export default function AuctionPage({ searchParams }: PageProps<"/auction">) {
   return (
@@ -64,6 +67,11 @@ async function Body({ searchParams }: Pick<PageProps<"/auction">, "searchParams"
   if (!terminal.ok) return <Unavailable what="Auction" reason={terminal.error} />;
   const t = terminal.value;
   const a = state.value;
+  // Every sponsored title the market can sell: the dictionary's sponsored qualifier on each intent
+  // of the tree (the market's keys), and any intent the market's sales name.
+  const titles = [...new Set([...intents, ...a.auctions.map((s) => s.intent)])]
+    .sort()
+    .map((i) => ({ value: i, label: `${SPONSORED}.${i}` }));
   const sale = t.sale;
   const currency = a.currency;
   const fmt = { unitDecimals: sale?.unitDecimals ?? 18, currencyDecimals: currency?.decimals ?? 6, symbol: currency?.symbol ?? "USDC" };
@@ -79,7 +87,7 @@ async function Body({ searchParams }: Pick<PageProps<"/auction">, "searchParams"
   return (
     <div className="terminal">
       <header className="term-head">
-        <IntentPicker intents={intents} intent={intent} />
+        <IntentPicker titles={titles} intent={intent} />
         {a.notLive ? (
           <p className="muted">{a.notLive}</p>
         ) : (

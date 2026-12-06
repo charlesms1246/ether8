@@ -64,3 +64,36 @@ test("text on the page keeps AA contrast over the strongest blob cell", () => {
     }
   }
 });
+
+// The footer and the auction's status line run edge to edge over the board, where a blob or a lit
+// cell (the ink and accent snakes, at full strength away from the content) can sit under them; they
+// sit on a light veil (--veil-alpha), so their small text and links keep AA over the worst cell.
+test("footer and status text keep AA over the veil, on any cell under it", () => {
+  const alpha = Number(/--veil-alpha:\s*([0-9.]+)/.exec(css)?.[1]);
+  assert.ok(alpha > 0 && alpha <= 1, "--veil-alpha");
+  const bg = token("--bg");
+  const over = (cell: Rgb, a: number) => cell.map((v, i) => Math.round(bg[i] + (v - bg[i]) * a)) as Rgb;
+  const cells: [string, Rgb][] = [
+    ...["--blob-a", "--blob-b", "--blob-c"].map((b) => [b, over(token(b), BLOB_ALPHA)] as [string, Rgb]),
+    ["--fg cell", token("--fg")],
+    ["--accent cell", token("--accent")],
+    ["--line-strong cell", token("--line-strong")],
+  ];
+  for (const [name, cell] of cells) {
+    const veiled = cell.map((v) => Math.round(255 * alpha + v * (1 - alpha))) as Rgb;
+    for (const text of ["--fg", "--muted", "--accent", "--good-fg"]) {
+      const ratio = contrast(token(text), veiled);
+      assert.ok(ratio >= 4.5, `${text} on the veil over ${name}: ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test("the search bar's empty-field message keeps AA over the strongest blob cell", () => {
+  const bg = token("--bg");
+  for (const blob of ["--blob-a", "--blob-b", "--blob-c"]) {
+    const c = token(blob);
+    const over = c.map((v, i) => Math.round(bg[i] + (v - bg[i]) * BLOB_ALPHA)) as Rgb;
+    const ratio = contrast(token("--bad-fg"), over);
+    assert.ok(ratio >= 4.5, `--bad-fg on ${blob}: ${ratio.toFixed(2)}`);
+  }
+});
