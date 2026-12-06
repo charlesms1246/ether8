@@ -12,7 +12,14 @@ RUN test -f package-lock.json || { \
       exit 1; \
     }
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY src/keeper.ts src/keeper-cli.ts src/sender.ts src/wallet.ts src/
+# the whole of src: the keeper's entry point imports more of it than a short list keeps up with
+COPY src src/
 COPY provider/src provider/src/
+# Both entry points must load. With an empty environment each stops at "... is not set", never at a
+# missing module, so a file left out of the copies above fails the build, not the first start.
+RUN for entry in provider/src/main.ts src/keeper-cli.ts; do \
+      env -i PATH="$PATH" node "$entry" 2>&1 | grep -q "is not set" \
+        || { echo "provider image: $entry does not load up to its settings check." >&2; exit 1; }; \
+    done
 USER node
 CMD ["node", "provider/src/main.ts"]

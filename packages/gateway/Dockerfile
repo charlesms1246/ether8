@@ -5,8 +5,9 @@
 # Runtime environment: RPC_URL, SEARCH_RESOLVER, GATEWAY_SIGNER_KEY (from a secret); Cloud Run sets
 # PORT. The deploy commands are in src/main.ts.
 # The image holds the signer key at run time, so packages come from the lock files only. They are not
-# committed (lock files stay local): build from a checkout where `npm install` was run in names/,
-# indexer/ and gateway/, never from a clean clone, which would resolve packages afresh.
+# committed (lock files stay local): first run `npm install` in names/, then indexer/, then gateway/
+# (each one's locked tree needs the one before it), and build from that checkout, never from a clean
+# clone, which would resolve packages afresh.
 FROM node:24-slim
 WORKDIR /app
 COPY names/package.json names/package-lock.json* names/dictionary.json names/
