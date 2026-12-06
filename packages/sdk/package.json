@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/resolve.ts"
+    ".": "./src/resolve.ts",
+    "./buy": "./src/buy.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test --test-concurrency=1 \"test/*.test.ts\""
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "buy": "node src/cli.ts buy",
+    "release": "node src/cli.ts release"
   },
   "dependencies": {
     "@ether8/names": "file:../names",

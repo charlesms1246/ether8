@@ -1,0 +1,331 @@
+// Buying a call of an intent through RouteHook (M5): one Universal Router transaction pays in ETH,
+// swaps it for exactly price + fee USDC, and buys one ticket from the intent's pool with the
+// buyer's signed order in hookData. The hook picks the provider; the result is read back from
+// its Routed and Opened events. Everything is read live from the chain: the snapshot's price and
+// fee, the pool key, USDC and the intent's name.
+import {
+  type Account,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+  bytesToHex,
+  concatHex,
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  http,
+  keccak256,
+  labelhash,
+  parseAbi,
+  parseEventLogs,
+  stringToHex,
+  zeroAddress,
+} from "viem";
+
+export const hookAbi = parseAbi([
+  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
+  "struct Record { address buyer; address provider; uint40 price; uint40 fee; uint16 pool; uint32 due; uint24 window; bytes32 requestHash; }",
+  "function routing(string intent) view returns (uint64 epoch, uint32 version, uint256 price, uint256 fee, address[] members, uint256[] weights, int256[] credits, uint16 inactive)",
+  "function poolKey(string intent) view returns (PoolKey)",
+  "function USDC() view returns (address)",
+  "function ALIASES() view returns (address)",
+  "function release(bytes32 id, Record r, bytes32 responseHash, bytes buyerSig, bytes providerSig)",
+  "function dispute(bytes32 id, Record r)",
+  "function refund(bytes32 id, Record r)",
+  "event Routed(bytes32 indexed orderId, address indexed provider, uint256 price, uint32 ruleVersion, bytes32 selectionProof, uint16 inactiveMask)",
+  "event Opened(bytes32 indexed orderId, Record record)",
+]);
+
+const aliasesAbi = parseAbi(["function ROOT_NODE() view returns (bytes32)"]);
+const routerAbi = parseAbi(["function execute(bytes commands, bytes[] inputs, uint256 deadline) payable"]);
+
+/** Universal Router commands, and v4 router actions (v4-periphery `Actions`). */
+const V4_SWAP = 0x10;
+const SWEEP = 0x04;
+const SWAP_EXACT_OUT_SINGLE = 0x08;
+const SETTLE_ALL = 0x0c;
+const TAKE_ALL = 0x0f;
+/** `ActionConstants.MSG_SENDER`: the router's caller. */
+const MSG_SENDER: Address = "0x0000000000000000000000000000000000000001";
+/** The existing hookless ETH/USDC pool on Sepolia. */
+const ETH_USDC_FEE = 500;
+const ETH_USDC_TICK_SPACING = 10;
+
+/** The per-transaction gas cap (EIP-7825). */
+const GAS_CAP = 1n << 24n;
+
+/** Sepolia can need far more than a bare estimate: take the node's figure and add half, as the
+ *  agents do, up to the per-transaction cap. */
+async function paddedGas(client: PublicClient, call: Parameters<PublicClient["estimateContractGas"]>[0]) {
+  const gas = ((await client.estimateContractGas(call)) * 3n) / 2n;
+  return gas < GAS_CAP ? gas : GAS_CAP;
+}
+
+const DOMAIN_NAME = "Ether8 RouteHook";
+const DOMAIN_VERSION = "1";
+const orderTypes = {
+  Order: [
+    { name: "buyer", type: "address" },
+    { name: "intentNode", type: "bytes32" },
+    { name: "maxPrice", type: "uint256" },
+    { name: "requestHash", type: "bytes32" },
+    { name: "deadline", type: "uint256" },
+    { name: "nonce", type: "uint256" },
+  ],
+} as const;
+const receiptTypes = {
+  Receipt: [
+    { name: "orderId", type: "bytes32" },
+    { name: "requestHash", type: "bytes32" },
+    { name: "responseHash", type: "bytes32" },
+  ],
+} as const;
+
+const poolKeyType = {
+  type: "tuple",
+  components: [
+    { name: "currency0", type: "address" },
+    { name: "currency1", type: "address" },
+    { name: "fee", type: "uint24" },
+    { name: "tickSpacing", type: "int24" },
+    { name: "hooks", type: "address" },
+  ],
+} as const;
+/** The deployed router's `ExactOutputSingleParams` (v4-periphery 1.0, no `minHopPriceX36`). */
+const exactOutputSingle = [
+  {
+    type: "tuple",
+    components: [
+      { name: "poolKey", ...poolKeyType },
+      { name: "zeroForOne", type: "bool" },
+      { name: "amountOut", type: "uint128" },
+      { name: "amountInMaximum", type: "uint128" },
+      { name: "hookData", type: "bytes" },
+    ],
+  },
+] as const;
+const orderType = {
+  type: "tuple",
+  components: orderTypes.Order,
+} as const;
+
+export type Order = {
+  buyer: Address;
+  intentNode: Hex;
+  maxPrice: bigint;
+  requestHash: Hex;
+  deadline: bigint;
+  nonce: bigint;
+};
+
+export type Record = {
+  buyer: Address;
+  provider: Address;
+  price: bigint;
+  fee: bigint;
+  pool: number;
+  due: number;
+  window: number;
+  requestHash: Hex;
+};
+
+export type BuyParams = {
+  rpcUrl: string;
+  chain: Chain;
+  /** The buyer: it signs the order and pays. */
+  account: Account;
+  hook: Address;
+  universalRouter: Address;
+  /** The intent's label, e.g. `swap-eth-usd`. */
+  intent: string;
+  /** The request the provider will serve; its hash is signed into the order. */
+  request: Uint8Array | string;
+  /** The most ETH to spend; what is left is swept back. */
+  maxEth: bigint;
+  /** Seconds the signed order stays valid. Default 300. */
+  validFor?: number;
+};
+
+export type Bought = {
+  orderId: Hex;
+  provider: Address;
+  txHash: Hex;
+  /** The order's record, which settlement calls pass back. */
+  record: Record;
+  order: Order;
+};
+
+const toBytesHex = (request: Uint8Array | string): Hex =>
+  typeof request === "string" ? stringToHex(request) : bytesToHex(request);
+
+function randomNonce(): bigint {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return BigInt(bytesToHex(bytes));
+}
+
+function domain(chainId: number, hook: Address) {
+  return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hook } as const;
+}
+
+/** The canonical `best.<intent>` node under the hook's root, which orders name. */
+export async function intentNode(client: PublicClient, hook: Address, intent: string): Promise<Hex> {
+  const aliases = await client.readContract({ address: hook, abi: hookAbi, functionName: "ALIASES" });
+  const root = await client.readContract({ address: aliases, abi: aliasesAbi, functionName: "ROOT_NODE" });
+  const node = keccak256(concatHex([root, labelhash(intent)]));
+  return keccak256(concatHex([node, labelhash("best")]));
+}
+
+/** Buy one call of `intent`, paid in ETH, in one Universal Router transaction. */
+export async function buy(params: BuyParams): Promise<Bought> {
+  const transport = http(params.rpcUrl);
+  const client = createPublicClient({ chain: params.chain, transport }) as PublicClient;
+  const wallet = createWalletClient({ account: params.account, chain: params.chain, transport });
+  const { hook, intent } = params;
+
+  const [routing, key, usdc, node, block] = await Promise.all([
+    client.readContract({ address: hook, abi: hookAbi, functionName: "routing", args: [intent] }),
+    client.readContract({ address: hook, abi: hookAbi, functionName: "poolKey", args: [intent] }),
+    client.readContract({ address: hook, abi: hookAbi, functionName: "USDC" }),
+    intentNode(client, hook, intent),
+    client.getBlock(),
+  ]);
+  const [epoch, , price, fee] = routing;
+  if (epoch === 0n) throw new Error(`no routing snapshot for ${intent} yet`);
+
+  const request = toBytesHex(params.request);
+  const order: Order = {
+    buyer: params.account.address,
+    intentNode: node,
+    maxPrice: price,
+    requestHash: keccak256(request),
+    deadline: block.timestamp + BigInt(params.validFor ?? 300),
+    nonce: randomNonce(),
+  };
+  const chainId = params.chain.id;
+  const signature = await wallet.signTypedData({
+    account: params.account,
+    domain: domain(chainId, hook),
+    types: orderTypes,
+    primaryType: "Order",
+    message: order,
+  });
+  const hookData = encodeAbiParameters([orderType, { type: "bytes" }, { type: "bytes" }], [order, signature, request]);
+
+  const paid = price + fee;
+  const usdcFirst = key.currency0.toLowerCase() === usdc.toLowerCase();
+  const ticket = usdcFirst ? key.currency1 : key.currency0;
+  const ethUsdc = {
+    currency0: zeroAddress,
+    currency1: usdc,
+    fee: ETH_USDC_FEE,
+    tickSpacing: ETH_USDC_TICK_SPACING,
+    hooks: zeroAddress,
+  };
+  const actions = concatHex(
+    [SWAP_EXACT_OUT_SINGLE, SWAP_EXACT_OUT_SINGLE, SETTLE_ALL, TAKE_ALL].map((a) => `0x${a.toString(16).padStart(2, "0")}` as Hex),
+  );
+  const swapParams = [
+    encodeAbiParameters(exactOutputSingle, [
+      { poolKey: ethUsdc, zeroForOne: true, amountOut: paid, amountInMaximum: params.maxEth, hookData: "0x" },
+    ]),
+    encodeAbiParameters(exactOutputSingle, [
+      { poolKey: key, zeroForOne: usdcFirst, amountOut: 1n, amountInMaximum: paid, hookData },
+    ]),
+    encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [zeroAddress, params.maxEth]),
+    encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [ticket, 1n]),
+  ];
+  const inputs = [
+    encodeAbiParameters([{ type: "bytes" }, { type: "bytes[]" }], [actions, swapParams]),
+    encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], [zeroAddress, MSG_SENDER, 0n]),
+  ];
+  const commands = concatHex([`0x${V4_SWAP.toString(16)}`, `0x0${SWEEP.toString(16)}`] as Hex[]);
+
+  // the node estimates gas, padded; never a local estimate (TEAM.md)
+  const call = {
+    account: params.account,
+    address: params.universalRouter,
+    abi: routerAbi,
+    functionName: "execute",
+    args: [commands, inputs, order.deadline],
+    value: params.maxEth,
+  } as const;
+  const gas = await paddedGas(client, call as never);
+  const txHash = await wallet.writeContract({ ...call, chain: params.chain, gas });
+  const receipt = await client.waitForTransactionReceipt({ hash: txHash });
+  if (receipt.status !== "success") throw new Error(`purchase reverted: ${txHash}`);
+
+  const logs = parseEventLogs({ abi: hookAbi, logs: receipt.logs.filter((l) => l.address.toLowerCase() === hook.toLowerCase()) });
+  const routed = logs.find((l) => l.eventName === "Routed");
+  const opened = logs.find((l) => l.eventName === "Opened");
+  if (!routed || routed.eventName !== "Routed" || !opened || opened.eventName !== "Opened") {
+    throw new Error(`no Routed or Opened event in ${txHash}`);
+  }
+  const r = opened.args.record;
+  const record: Record = { ...r, price: BigInt(r.price), fee: BigInt(r.fee) };
+  return { orderId: routed.args.orderId, provider: routed.args.provider, txHash, record, order };
+}
+
+export type SettleParams = {
+  rpcUrl: string;
+  chain: Chain;
+  account: Account;
+  hook: Address;
+  orderId: Hex;
+  record: Record;
+};
+
+/** The buyer's (or provider's) signature on a receipt for an order. */
+export async function signReceipt(
+  params: Omit<SettleParams, "rpcUrl"> & { responseHash: Hex },
+): Promise<Hex> {
+  const wallet = createWalletClient({ account: params.account, chain: params.chain, transport: http("http://unused") });
+  return wallet.signTypedData({
+    account: params.account,
+    domain: domain(params.chain.id, params.hook),
+    types: receiptTypes,
+    primaryType: "Receipt",
+    message: { orderId: params.orderId, requestHash: params.record.requestHash, responseHash: params.responseHash },
+  });
+}
+
+/** Co-sign the provider's receipt and release payment to the provider. */
+export async function release(
+  params: SettleParams & { responseHash: Hex; providerSignature: Hex },
+): Promise<Hex> {
+  const buyerSig = await signReceipt(params);
+  return send(params, "release", [params.orderId, toTuple(params.record), params.responseHash, buyerSig, params.providerSignature]);
+}
+
+/** Contest a delivery. If no co-signed receipt follows within the window, the price is burned. */
+export async function dispute(params: SettleParams): Promise<Hex> {
+  return send(params, "dispute", [params.orderId, toTuple(params.record)]);
+}
+
+/** Take price and fee back for an order not delivered in time. Anyone may send it; the refund is
+ *  owed to the buyer and withdrawn from the hook. */
+export async function refund(params: SettleParams): Promise<Hex> {
+  return send(params, "refund", [params.orderId, toTuple(params.record)]);
+}
+
+/** viem encodes `uint40` from a number. */
+function toTuple(r: Record) {
+  return { ...r, price: Number(r.price), fee: Number(r.fee) };
+}
+
+async function send(
+  params: SettleParams,
+  functionName: "release" | "dispute" | "refund",
+  args: readonly unknown[],
+): Promise<Hex> {
+  const transport = http(params.rpcUrl);
+  const client = createPublicClient({ chain: params.chain, transport }) as PublicClient;
+  const wallet: WalletClient = createWalletClient({ account: params.account, chain: params.chain, transport });
+  const call = { account: params.account, address: params.hook, abi: hookAbi, functionName, args } as never;
+  const gas = await paddedGas(client, call);
+  const hash = await wallet.writeContract({ ...(call as object), chain: params.chain, gas } as never);
+  const receipt = await client.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${hash}`);
+  return hash;
+}
