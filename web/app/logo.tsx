@@ -11,7 +11,7 @@ export function Logo() {
  */
 export function BrandLoop() {
   return (
-    <picture className="brand-loop" aria-hidden="true">
+    <picture className="brand-loop">
       <source media="(prefers-reduced-motion: reduce)" srcSet="/brand/ether8-wordmark-light.svg" />
       <img src="/brand/ether8-loop-light.svg" alt="" aria-hidden="true" height={40} />
     </picture>

@@ -49,7 +49,7 @@ async function WithQuery({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   return (
     <>
       <Hero query={query} />
-      <div aria-live="polite">
+      <div aria-live="polite" className="answer-area">
         {query ? <Answer query={query} /> : null}
       </div>
       {/* The chain selector and Ask read the scope on every page; the cards only show before a search. */}

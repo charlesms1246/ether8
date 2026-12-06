@@ -107,7 +107,9 @@ export async function IntentResults({
   const byName = new Map(resolved.map((r) => [r.title.name, r]));
 
   return (
-    <div className="results">
+    // On a desktop the search page does not scroll: this area scrolls on its own (globals.css), so
+    // it is a labelled, focusable region for keyboard users.
+    <div className="results" role="region" aria-label="More results" tabIndex={0}>
       {sections.map((section) => {
         if (section.kind === "sponsored") {
           return (
