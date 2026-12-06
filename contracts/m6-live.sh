@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # The live M6 auction run on the deployed tree, step by step. Load .env first.
 #
-# Usage: ./m6-live.sh [--dry-run] [intent] [alpha-index] [beta-index]     (swap-eth-usd 1 2)
+# Usage: ./m6-live.sh [--dry-run] [--operators] [intent] [alpha-index] [beta-index]   (swap-eth-usd 1 2)
 #
 # Opens one auction for featured.<intent> through the market; alpha and beta bid from their listed
 # accounts; an account alpha has not listed bids and is refused by the hook (a mined, failed
 # transaction); then every bid exits and claims, and the title is awarded, the pool synced and the
 # proceeds swept.
+#
+# --operators: each provider's bidding account (listed next to its own under ENSIP-28) pays for the
+# bid, so nothing is sent from a key a live agent settles with. The units and any refund still go
+# to the provider: the bidding account only funds the bid.
+#
+# Funding: the deployer gives each paying account its USDC and, if it holds under 0.002 ETH, that
+# much ETH for gas. This applies in the plain mode too.
 #
 # --dry-run runs it all on a fork this script starts on a random port (chain id 31337, so nothing
 # signed is valid on Sepolia). The fork has no probers: the two providers are given scores in its
@@ -20,7 +27,12 @@ cd "$(dirname "$0")"
 die() { echo "m6-live: $*" >&2; exit 1; }
 
 dry=
-[ "${1:-}" != --dry-run ] || { dry=1; shift; }
+operators=
+while [ "${1:-}" = --dry-run ] || [ "${1:-}" = --operators ]; do
+  [ "$1" != --dry-run ] || dry=1
+  [ "$1" != --operators ] || operators=1
+  shift
+done
 intent=${1:-swap-eth-usd}
 alpha=${2:-1}
 beta=${3:-2}
@@ -162,12 +174,22 @@ if [ -n "$dry" ]; then
 fi
 echo "== 0: is the run ready"
 view --sig "check(string,uint32,uint32)" "$intent" "$alpha" "$beta"
+[ -z "$operators" ] || view --sig "checkBidders(string,uint32,string,uint32)" "$alpha_label" "$alpha" "$beta_label" "$beta"
+
+# who pays for a provider's bid: the provider, or its bidding account
+payer() {
+  [ -n "$operators" ] || { echo "$1"; return; }
+  view --sig "bidderIndex(uint32)" "$1" | sed -n 's/^ *bidder:\? *\([0-9][0-9]*\).*/\1/p' | head -1
+}
+alpha_payer=$(payer "$alpha")
+beta_payer=$(payer "$beta")
+[ -n "$alpha_payer" ] && [ -n "$beta_payer" ] || die "could not read the bidding accounts"
 
 echo "== 1: USDC for the bids, and Permit2's allowance"
-retry step --sig "fund(uint32,uint256)" "$alpha" "$ALPHA_BID"
-retry step --sig "fund(uint32,uint256)" "$beta" "$BETA_BID"
-retry step --sig "allowUsdc(uint32)" "$alpha"
-retry step --sig "allowUsdc(uint32)" "$beta"
+retry step --sig "fund(uint32,uint256)" "$alpha_payer" "$ALPHA_BID"
+retry step --sig "fund(uint32,uint256)" "$beta_payer" "$BETA_BID"
+retry step --sig "allowUsdc(uint32)" "$alpha_payer"
+retry step --sig "allowUsdc(uint32)" "$beta_payer"
 # an account alpha has not listed: new, funded for gas and one refused bid
 outsider=$(cast wallet new --json)
 outsider_key=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0]["private_key"])' <<<"$outsider")
@@ -196,8 +218,8 @@ echo "the sale is for epoch $sale_epoch"
 auction=$(view --sig "auctionOf(string)" "$intent" | sed -n 's/^ *auction[: ]*\(0x[0-9a-fA-F]*\).*/\1/p' | head -1)
 
 echo "== 3: bids"
-retry step --sig "bid(uint32,uint32,string,string,uint128)" "$alpha" "$alpha" "$alpha_label" "$intent" "$ALPHA_BID"
-retry step --sig "bid(uint32,uint32,string,string,uint128)" "$beta" "$beta" "$beta_label" "$intent" "$BETA_BID"
+retry step --sig "bid(uint32,uint32,string,string,uint128)" "$alpha_payer" "$alpha" "$alpha_label" "$intent" "$ALPHA_BID"
+retry step --sig "bid(uint32,uint32,string,string,uint128)" "$beta_payer" "$beta" "$beta_label" "$intent" "$BETA_BID"
 
 echo "== 4: the refused bid, from an account alpha has not listed"
 max_price=$(python3 -I -c 'print(200 * ((1 << 96) // 10000))')

@@ -6,6 +6,7 @@ import {Ether8Tree, IIdentityRegistry} from "./Ether8Tree.sol";
 import {IndexRoot} from "../src/IndexRoot.sol";
 import {Ether8Search} from "./Ether8Search.sol";
 import {Ether8Sponsored} from "./Ether8Sponsored.sol";
+import {BIDDER_BASE} from "./Bidders.sol";
 
 /// @notice Sepolia entry points. Load the environment, then run one step, for example:
 ///         forge script script/Ether8.s.sol:Ether8 --rpc-url sepolia --broadcast --slow --skip-simulation
@@ -109,14 +110,46 @@ contract Ether8 is Script, Ether8Sponsored, Ether8Search {
     }
 
     /// @notice Claim the provider's listing with a bond and join an intent. Run after `records`.
+    ///         The provider's bidding account is listed next to its own, so the claim covers both.
     function claim(string calldata label, uint32 index, string calldata intentLabel) external {
         Config memory c = _config();
         address operator = vm.addr(_operatorKey());
         uint256 providerKey = _providerKey(index);
 
         vm.startBroadcast(providerKey);
-        _claimProvider(c, operator, label, providerKey, intentLabel);
+        _claimProvider(c, operator, label, providerKey, _providerKey(BIDDER_BASE + index), intentLabel);
         vm.stopBroadcast();
+    }
+
+    /// @notice List the provider's bidding account next to its own, for a provider that claimed
+    ///         without one. It sends from the provider's key: run it while its agent is down.
+    function bidder(string calldata label, uint32 index) external {
+        Config memory c = _config();
+        address operator = vm.addr(_operatorKey());
+        uint256 providerKey = _providerKey(index);
+
+        vm.startBroadcast(providerKey);
+        _writeConsent(c, operator, label, providerKey, _providerKey(BIDDER_BASE + index));
+        vm.stopBroadcast();
+        console.log("bidding account", vm.addr(_providerKey(BIDDER_BASE + index)));
+    }
+
+    /// @notice The two `setData` calls that list the provider's bidding account, as the provider's
+    ///         resolver takes them: the list of accounts (the provider and its bidding account) and
+    ///         the bidding account's consent. Nothing is sent: the provider's key relays them.
+    function bidderCalls(string calldata label, uint32 index) external view {
+        Config memory c = _config();
+        address operator = vm.addr(_operatorKey());
+        address provider = vm.addr(_providerKey(index));
+        uint256 key = _providerKey(BIDDER_BASE + index);
+        string memory list = string.concat("accounts[", vm.toString(block.chainid), "]");
+
+        console.log("resolver", address(_providerResolver(c, operator, label)));
+        console.log("name", vm.toString(_dns(c, _providerName(label))));
+        console.log("1 key", list);
+        console.log("1 value", vm.toString(abi.encode(provider, vm.addr(key))));
+        console.log("2 key", string.concat(list, "[", vm.toLowercase(vm.toString(vm.addr(key))), "]"));
+        console.log("2 value", vm.toString(_consent(_node(c, _providerName(label)), key, block.timestamp + 365 days)));
     }
 
     // Search layer (M7)

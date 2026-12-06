@@ -8,6 +8,8 @@ import {RoutingUnits} from "../src/RoutingUnits.sol";
 import {RouteHook} from "../src/route/RouteHook.sol";
 import {ScoreBook} from "../src/ScoreBook.sol";
 import {SponsoredMarket} from "../src/SponsoredMarket.sol";
+import {Ensip28Verifier} from "../src/ensip28/Ensip28Verifier.sol";
+import {BIDDER_BASE} from "./Bidders.sol";
 
 interface IPermit2 {
     function approve(address token, address spender, uint160 amount, uint48 expiration) external;
@@ -38,6 +40,21 @@ interface IAuctionBids {
 ///         sends from a provider's key is a single transaction, so it can be repeated when the
 ///         agent that shares the key moved its nonce. Addresses come from the environment.
 /// @dev `who` names the sender: an index of the agent mnemonic, or `DEPLOYER` for the operator.
+interface IProviderNamesView {
+    function liveProvider(address owner, string calldata label)
+        external
+        view
+        returns (address resolver, bytes32 node, bytes memory name);
+}
+
+interface IHookNames {
+    function NAMES() external view returns (IProviderNamesView);
+}
+
+interface IResolve {
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
+}
+
 contract M6Live is Script {
     uint32 internal constant DEPLOYER = type(uint32).max;
     /// @dev One USDC per unit as a Q96 number: both have six decimals.
@@ -50,6 +67,8 @@ contract M6Live is Script {
     uint128 internal constant UNITS = 1000e6;
     uint128 internal constant REQUIRED_RAISED = 0.5e6;
     uint128 internal constant CAP = 2e6;
+    /// @dev What a bidding account is given for gas.
+    uint256 internal constant GAS_FLOOR = 0.002 ether;
     uint128 internal constant MIN_BID = 0.2e6;
     uint64 internal constant PROBATION = 1;
     // Sepolia blocks come every 15 s on average, up to over 30: the auction must end well inside the
@@ -61,6 +80,54 @@ contract M6Live is Script {
     uint256 internal constant FUNDING = 2.1e6;
 
     // Views
+
+    /// @notice With `--operators`: each provider lists its bidding account on its resolver, with a
+    ///         consent that verifies now. Without it every bid would be refused after the auction
+    ///         is open. The deployer funds the account's USDC and gas.
+    function checkBidders(string calldata labelA, uint32 a, string calldata labelB, uint32 b) external view {
+        _requireBidder(labelA, a);
+        _requireBidder(labelB, b);
+    }
+
+    function _requireBidder(string calldata label, uint32 index) internal view {
+        address bidder = vm.addr(_key(BIDDER_BASE + index));
+        IProviderNamesView names = IHookNames(address(_market().HOOK())).NAMES();
+        (address resolver, bytes32 node, bytes memory name) = names.liveProvider(vm.addr(_key(index)), label);
+        require(resolver != address(0), "the provider's name is not live");
+        require(_isListed(resolver, name, node, bidder), string.concat(label, ": bidding account not listed"));
+        require(_consents(resolver, name, node, bidder), string.concat(label, ": bidding account consent fails"));
+        console.log(label, "bidding account listed", bidder);
+    }
+
+    function _isListed(address resolver, bytes memory name, bytes32 node, address bidder) internal view returns (bool) {
+        bytes memory listed = _record(resolver, name, node, string.concat("accounts[", vm.toString(block.chainid), "]"));
+        for (uint256 i; i < listed.length / 32; ++i) {
+            uint256 word;
+            assembly ("memory-safe") {
+                word := mload(add(listed, mul(add(i, 1), 32)))
+            }
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (address(uint160(word)) == bidder) return true;
+        }
+        return false;
+    }
+
+    function _consents(address resolver, bytes memory name, bytes32 node, address bidder) internal view returns (bool) {
+        string memory key =
+            string.concat("accounts[", vm.toString(block.chainid), "][", vm.toLowercase(vm.toString(bidder)), "]");
+        bytes memory proof = _record(resolver, name, node, key);
+        return Ensip28Verifier.verify(proof, block.chainid, node, block.chainid, bidder) == Ensip28Verifier.Reason.None;
+    }
+
+    function _record(address resolver, bytes memory name, bytes32 node, string memory key)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return abi.decode(
+            IResolve(resolver).resolve(name, abi.encodeWithSignature("data(bytes32,string)", node, key)), (bytes)
+        );
+    }
 
     /// @notice What the run needs, and whether it has it. Reverts naming the first thing missing.
     function check(string calldata intent, uint32 alpha, uint32 beta) external view {
@@ -93,15 +160,23 @@ contract M6Live is Script {
 
     // Steps
 
-    /// @notice Give `who` the USDC for its bids, from the deployer, if it holds too little.
+    /// @notice Give `who` the USDC for its bids, and a little ETH for gas, from the deployer, if it
+    ///         holds too little.
     function fund(uint32 who, uint256 amount) external {
         IERC20 usdc = IERC20(_usdc());
         address account = vm.addr(_key(who));
         uint256 held = usdc.balanceOf(account);
-        if (held >= amount) return;
+        bool gas = account.balance < GAS_FLOOR;
+        if (held >= amount && !gas) return;
         vm.startBroadcast(_operatorKey());
-        require(usdc.transfer(account, amount - held), "transfer failed");
+        if (held < amount) require(usdc.transfer(account, amount - held), "transfer failed");
+        if (gas) payable(account).transfer(GAS_FLOOR);
         vm.stopBroadcast();
+    }
+
+    /// @notice The mnemonic index of the bidding account of the provider at `index`.
+    function bidderIndex(uint32 index) external pure {
+        console.log("bidder", BIDDER_BASE + index);
     }
 
     /// @notice Let Permit2 move `who`'s USDC.
@@ -260,13 +335,14 @@ contract M6Live is Script {
         return vm.envAddress("USDC_SEPOLIA");
     }
 
-    /// @dev The auction of the sale this epoch, or the one being opened for the next.
+    /// @dev The auction being opened for the next epoch, else the one of this epoch's sale: a sale
+    ///      of an earlier run that is still this epoch's must not be taken for the new one.
     function _auction(string memory intent) internal view returns (address auction) {
         SponsoredMarket market = _market();
         uint64 epoch = market.SCORES().currentEpoch();
         bytes32 key = keccak256(bytes(intent));
-        (auction,) = market.sales(key, epoch);
-        if (auction == address(0)) (auction,) = market.sales(key, epoch + 1);
+        (auction,) = market.sales(key, epoch + 1);
+        if (auction == address(0)) (auction,) = market.sales(key, epoch);
         require(auction != address(0), "no auction opened");
     }
 
