@@ -24,7 +24,9 @@ const MAX_PROVIDERS = 16;
 export const searchSchema = z.object({ query: z.string().min(1).max(255).describe("a name or a few words, e.g. best.swap-eth-usd.ether8.eth or swap eth usd") }).strict();
 
 export async function search(ctx: Ctx, { query }: z.infer<typeof searchSchema>): Promise<Done<Record<string, unknown>> | Refused> {
-  const answer = await ctx.deps.resolve(query, { rpcUrl: ctx.config.rpcUrl, universalResolver: ctx.config.universalResolver, search: true });
+  // As on the site, a name may be typed with or without the root; another .eth name stays as typed and is refused.
+  const name = underRoot(query) ?? (query.trim().replace(/\.$/, "").endsWith(".eth") ? query : `${query.trim().replace(/\.$/, "")}.${ROOT}`);
+  const answer = await ctx.deps.resolve(name, { rpcUrl: ctx.config.rpcUrl, universalResolver: ctx.config.universalResolver, search: true });
   switch (answer.state) {
     case "no_match":
       return { status: "ok", query, state: "no_match", reason: answer.reason, canonical: null };

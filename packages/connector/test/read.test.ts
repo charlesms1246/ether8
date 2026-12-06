@@ -23,7 +23,7 @@ test("search: a live answer with how the name was matched, and every other state
     pending: { state: "pending", name: "featured.swap-eth-usd.ether8.eth" },
     refused: { state: "refused", name: "best.swap-eth-usd.ether8.eth", reason: "expired" },
   };
-  const c = connector(w, { resolve: async (q, cfg) => (seen.push(`${q}|${cfg.search}`), states[q]) });
+  const c = connector(w, { resolve: async (q, cfg) => (seen.push(`${q}|${cfg.search}`), states[q.replace(/\.ether8\.eth$/, "")] ?? { state: "no_match", reason: "untrusted_root" }) });
 
   const exact = await run(c, "search", { query: "exact" });
   assert.equal(exact.state, "live");
@@ -38,6 +38,10 @@ test("search: a live answer with how the name was matched, and every other state
   assert.equal((await run(c, "search", { query: "pending" })).state, "pending");
   assert.equal((await run(c, "search", { query: "refused" })).reason, "expired");
   assert.ok(seen.every((s) => s.endsWith("|true")), "the gateway is asked: search is on");
+  // typed with or without the root, as on the site; another .eth name is passed on as typed and refused
+  await run(c, "search", { query: "exact.ether8.eth" });
+  await run(c, "search", { query: "vitalik.eth" });
+  assert.deepEqual(seen.slice(0, 1).concat(seen.slice(-2)), ["exact.ether8.eth|true", "exact.ether8.eth|true", "vitalik.eth|true"]);
 });
 
 test("search: the input is bounded and a thrown read is an error with no URL in it", async () => {
