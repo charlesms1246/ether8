@@ -8,6 +8,7 @@ import { liveCanonicalSearch, liveProviders, searchOnce } from "@/lib/live";
 import type { Provider } from "@/lib/providers";
 import { validateQuery } from "@/lib/query";
 import type { Search } from "@/lib/search";
+import { BoardTarget } from "./board-target";
 import { Addr, Badge, KV, NameLink, Section, Unavailable, Weights, time, TableWrap } from "./ui";
 
 /** SearchResolver index entry statuses (SearchResolver.sol: listed 0 < live 1 < routable 2). */
@@ -145,22 +146,25 @@ export async function Answer({ query }: { query: string }) {
             <Unavailable what="SDK verdict" reason={verdict.error} />
           </div>
         ) : live ? (
-          <dl className="answer-facts">
-            <div>
-              <dt>Holder</dt>
-              <dd>
-                <Addr address={live.holder} label={labels.get(live.holder)} />
-              </dd>
-            </div>
-            <div>
-              <dt>Why</dt>
-              <dd>
-                {live.family === "sponsored" ? "Sponsored: routing sold in the Uniswap auction" : "Ranked on probe-verified reliability alone"}, epoch {live.epoch.toString()}{" "}
-                (<span className="nowrap">{live.rankingRule}</span>).{" "}
-                <span className="muted">Resolve again from {time(live.validUntil)}.</span>
-              </dd>
-            </div>
-          </dl>
+          <>
+            <BoardTarget holder={live.holder} label={labels.get(live.holder) ?? null} />
+            <dl className="answer-facts">
+              <div>
+                <dt>Holder</dt>
+                <dd>
+                  <Addr address={live.holder} label={labels.get(live.holder)} />
+                </dd>
+              </div>
+              <div>
+                <dt>Why</dt>
+                <dd>
+                  {live.family === "sponsored" ? "Sponsored: routing sold in the Uniswap auction" : "Ranked on probe-verified reliability alone"}, epoch {live.epoch.toString()}{" "}
+                  (<span className="nowrap">{live.rankingRule}</span>).{" "}
+                  <span className="muted">Resolve again from {time(live.validUntil)}.</span>
+                </dd>
+              </div>
+            </dl>
+          </>
         ) : (
           <p className="answer-plain muted">Not live, so an agent must not pay on this name. Details shows why.</p>
         )}
