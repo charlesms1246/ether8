@@ -287,6 +287,172 @@ main {
   font-size: 0.875rem;
 }
 
+/* Ask mode: a quiet toggle inside the input, suggestion chips under it, and the settings sheet. */
+.ask-toggle {
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ask-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--mark-bg);
+}
+.ask-toggle:focus-visible,
+.link-button:focus-visible,
+.chip:focus-visible,
+.sheet :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.link-button {
+  display: inline-block;
+  min-height: 24px;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ask-status {
+  margin-top: var(--s1);
+}
+.ask-result {
+  text-align: left;
+}
+.ask-result:empty {
+  display: none;
+}
+.ask-error {
+  margin: var(--s2) 0 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  background: var(--bad-bg);
+  color: var(--bad-fg);
+  font-size: 0.9375rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  list-style: none;
+  padding: 0;
+  margin: var(--s1) 0 0;
+}
+.chips > li {
+  min-width: 0;
+}
+.chip {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: border-color var(--fade) ease;
+}
+.chip:hover {
+  border-color: var(--accent);
+}
+
+/* Preflight zeroes margins; a modal <dialog> is centred by auto margins. */
+.sheet {
+  margin: auto;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+}
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.sheet h2 {
+  font-size: 1.25rem;
+  margin: 0 0 var(--s1);
+}
+.sheet-note,
+.sheet-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0 0 var(--s2);
+}
+.sheet-hint {
+  margin: var(--s1) 0 0;
+}
+.sheet-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--s2);
+}
+.sheet-providers legend {
+  font-weight: 600;
+  margin-bottom: var(--s1);
+}
+.sheet-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 24px;
+}
+.sheet-choice input {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--accent);
+}
+.sheet-field {
+  margin: 0 0 var(--s2);
+}
+.sheet-field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+.sheet-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  font: inherit;
+  font-family: var(--font-name);
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.sheet-problem {
+  min-height: 1.25rem;
+  margin: var(--s1) 0;
+  color: var(--bad-fg);
+  font-size: 0.875rem;
+}
+.sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.sheet-spacer {
+  flex: 1;
+}
+
 .button,
 .button-quiet {
   display: inline-flex;

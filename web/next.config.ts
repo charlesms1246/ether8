@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { ASK_CONNECT_ORIGINS } from "./lib/ask/providers.ts";
 
 // Provider agents run as separate services. AGENTS_ORIGINS lists them as
 // "<label>=<origin>" pairs separated by commas; their endpoints keep this site's domain.
@@ -18,12 +19,30 @@ const agentRewrites = (process.env.AGENTS_ORIGINS ?? "")
   })
   .flat();
 
-// Applied to every route. The CSP only forbids framing and <base>; script-src is left open
-// because Next's runtime bootstraps with inline scripts.
+// Ask mode calls the visitor's model provider straight from the browser, so connect-src lists
+// exactly those origins (lib/ask/providers.ts: Anthropic, OpenAI, Gemini, OpenRouter and a model on
+// localhost) besides this site. A custom endpoint elsewhere is allowed only by naming its origin in
+// ASK_CONNECT_ORIGINS (comma-separated https origins) at build time; a CSP header cannot follow an
+// origin the visitor types at run time.
+const askExtraOrigins = (process.env.ASK_CONNECT_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+  .map((origin) => {
+    const url = URL.canParse(origin) ? new URL(origin) : null;
+    if (!url || url.protocol !== "https:" || url.origin !== origin.replace(/\/$/, "")) {
+      throw new Error(`ASK_CONNECT_ORIGINS: expected https://<host>[:port] origins, got "${origin}"`);
+    }
+    return url.origin;
+  });
+const connectSrc = ["'self'", ...ASK_CONNECT_ORIGINS, ...askExtraOrigins].join(" ");
+
+// Applied to every route. The CSP forbids framing and <base> and limits fetch/XHR/WebSocket
+// targets; script-src is left open because Next's runtime bootstraps with inline scripts.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'" },
+  { key: "Content-Security-Policy", value: `frame-ancestors 'none'; base-uri 'none'; connect-src ${connectSrc}` },
 ];
 
 const nextConfig: NextConfig = {
