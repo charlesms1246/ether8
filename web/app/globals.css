@@ -1679,6 +1679,7 @@ table.dense td {
     background: var(--bg);
     z-index: 1;
   }
+}
 
 /* Provider console: the standard page sections, a sparkline and the records check list. */
 .console-kind {
