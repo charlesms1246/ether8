@@ -31,8 +31,6 @@ export const registryAbi = parseAbi([
   "function getResolver(string label) view returns (address)",
   "function getTokenId(uint256 anyId) view returns (uint256)",
   "function latestOwnerOf(uint256 tokenId) view returns (address)",
-  "function getOwner(uint256 anyId) view returns (address)",
-  "function getExpiry(uint256 anyId) view returns (uint64)",
 ]);
 
 export const labelRegistered = parseAbiItem(
@@ -44,7 +42,6 @@ export const awarderAbi = parseAbi([
   "function RESOLVER() view returns (address)",
   "function ROOT_REGISTRY() view returns (address)",
   "function ALIASES() view returns (address)",
-  "function EPOCH_SECONDS() view returns (uint64)",
   "function sponsor() view returns (address)",
 ]);
 
@@ -52,9 +49,6 @@ export const rankerAbi = parseAbi([
   "function AWARDER() view returns (address)",
   "function SCORES() view returns (address)",
   "function PROVIDERS() view returns (address)",
-  "function SHARPNESS() view returns (uint256)",
-  "function ruleVersion() view returns (string)",
-  "function publishedEpoch(bytes32 intent) view returns (uint64)",
 ]);
 
 export const aliasesAbi = parseAbi(["function isCanonical(bytes32 node) view returns (bool)"]);
@@ -88,8 +82,6 @@ export const scored = parseAbiItem("event Scored(uint64 indexed epoch, address i
 
 export const routeHookAbi = parseAbi([
   "function RANKER() view returns (address)",
-  "function SCORES() view returns (address)",
-  "function PROVIDERS() view returns (address)",
   "function poolManager() view returns (address)",
   "function USDC() view returns (address)",
   "function poolCount() view returns (uint16)",
@@ -117,10 +109,12 @@ export const routeEvents = [
 
 /** M6: the sponsored market behind `TitleAwarder.sponsor()`, and its auctions. */
 export const marketAbi = parseAbi([
-  "function HOOK() view returns (address)",
-  "function RULE_VERSION() view returns (string)",
   "function sales(bytes32 intent, uint64 epoch) view returns (address auction, address units)",
+  "function awardedEpoch(bytes32 intent) view returns (uint64)",
+  "function CURRENCY() view returns (address)",
 ]);
+
+export const saleOpened = parseAbiItem("event Opened(bytes32 indexed intent, uint64 indexed epoch, address auction, address units)");
 
 export const auctionAbi = parseAbi([
   "function isGraduated() view returns (bool)",
@@ -130,7 +124,6 @@ export const auctionAbi = parseAbi([
   "function clearingPrice() view returns (uint256)",
   "function floorPrice() view returns (uint256)",
   "function currencyRaised() view returns (uint256)",
-  "function totalCleared() view returns (uint256)",
   "function totalSupply() view returns (uint128)",
 ]);
 
@@ -156,7 +149,10 @@ export const identityAbi = parseAbi([
   "function tokenURI(uint256 agentId) view returns (string)",
 ]);
 
-export const transfer = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)");
+/** ENSv2 PermissionedResolver: every text record written, with its key in clear. */
+export const textUpdated = parseAbiItem(
+  "event TextUpdated(uint256 indexed recordId, string indexed keyHash, string key, string value)",
+);
 
 export const erc20Abi = parseAbi(["function decimals() view returns (uint8)", "function symbol() view returns (string)"]);
 

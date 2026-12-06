@@ -7,22 +7,28 @@
 //   ScoreBook and the ProviderBook. Every link is checked back the other way.
 import "server-only";
 import { DICTIONARY } from "@ether8/names";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Address, getAddress, hexToBigInt, isAddressEqual, labelhash, zeroAddress } from "viem";
 import { awarderAbi, labelRegistered, rolesChanged, providerBookAbi, rankerAbi, registryAbi, routeHookAbi, searchResolverAbi, universalResolverAbi } from "./abi";
-import { Unavailable, client, scanLogs } from "./chain";
+import { Unavailable, client, describe, scanLogs } from "./chain";
 import { config } from "./config";
 import { dictionaryIntents } from "./intents";
 
 export type Tree = {
   rootName: string;
   universalResolver: Address;
-  ensRootRegistry: Address;
   ethRegistry: Address;
   rootRegistry: Address;
   /** ether8.eth's resolver: the title resolver, or a SearchResolver in front of it. */
   rootResolver: Address;
   titleResolver: Address;
-  search: { resolver: Address; gateways: string[]; dictionary: string } | null;
+  /**
+   * The SearchResolver, and the dictionary hash it pins next to the one bundled with this site
+   * (@ether8/names): the bundled root, qualifiers and intents are only trusted when they match.
+   */
+  search: { resolver: Address; dictionary: string; bundled: string; matches: boolean } | null;
   providerRegistry: Address;
   intents: { intent: string; titleRegistry: Address }[];
   awarder: Address;
@@ -37,6 +43,16 @@ export type Tree = {
 };
 
 const same = (a: Address, b: Address) => isAddressEqual(a, b);
+
+/**
+ * SHA-256 of the dictionary file bundled with this site, as @ether8/names/hash computes it. Read
+ * from the installed package by path (traced into the build by next.config.ts), because a bundler
+ * cannot follow that module's import.meta.url file read.
+ */
+function bundledDictionaryHash(): string {
+  const bytes = readFileSync(join(process.cwd(), "node_modules", "@ether8", "names", "dictionary.json"));
+  return `0x${createHash("sha256").update(bytes).digest("hex")}`;
+}
 
 export async function discoverTree(): Promise<Tree> {
   const cfg = config();
@@ -63,28 +79,24 @@ export async function discoverTree(): Promise<Tree> {
   const inner = await read<Address>(rootResolver, searchResolverAbi, "RESOLVER").catch(() => null);
   if (inner && inner !== zeroAddress) {
     titleResolver = inner;
-    const [gateways, dictionary] = await Promise.all([
-      read<readonly string[]>(rootResolver, searchResolverAbi, "gateways"),
-      read<string>(rootResolver, searchResolverAbi, "dictionary"),
-    ]);
-    search = { resolver: rootResolver, gateways: [...gateways], dictionary };
+    const dictionary = await read<string>(rootResolver, searchResolverAbi, "dictionary");
+    const bundled = bundledDictionaryHash();
+    search = { resolver: rootResolver, dictionary, bundled, matches: dictionary.toLowerCase() === bundled.toLowerCase() };
   }
 
   const providerRegistry = await read<Address>(rootRegistry, registryAbi, "getSubregistry", ["providers"]);
 
   // Intents: every label registered under the root, and every intent the dictionary spells.
   const labels = new Set(dictionaryIntents());
-  let intentSource = "dictionary";
+  let intentSource = "dictionary only: ETHER8_FROM_BLOCK is not configured, so LabelRegistered events are not read";
+  const head = await c.getBlockNumber();
   if (cfg.fromBlock !== null) {
-    const scan = await scanLogs({
-      address: rootRegistry,
-      events: [labelRegistered],
-      fromBlock: cfg.fromBlock,
-      toBlock: await c.getBlockNumber(),
-    }).catch(() => null);
-    if (scan) {
+    try {
+      const scan = await scanLogs({ address: rootRegistry, events: [labelRegistered], fromBlock: cfg.fromBlock, toBlock: head });
       for (const log of scan.logs) labels.add(String(log.args.label));
       intentSource = `dictionary + LabelRegistered (${scan.source})`;
+    } catch (error) {
+      intentSource = `dictionary only: LabelRegistered events unavailable (${describe(error)})`;
     }
   }
   labels.delete("providers");
@@ -120,7 +132,7 @@ export async function discoverTree(): Promise<Tree> {
   // Before any award, the awarder is found as the account granted roles on a title registry.
   if (!awarder && cfg.fromBlock !== null) {
     for (const { titleRegistry } of intents) {
-      const scan = await scanLogs({ address: titleRegistry, events: [rolesChanged], fromBlock: cfg.fromBlock, toBlock: await c.getBlockNumber() }).catch(
+      const scan = await scanLogs({ address: titleRegistry, events: [rolesChanged], fromBlock: cfg.fromBlock, toBlock: head }).catch(
         () => null,
       );
       for (const log of scan?.logs ?? []) {
@@ -171,7 +183,6 @@ export async function discoverTree(): Promise<Tree> {
   return {
     rootName,
     universalResolver: ur,
-    ensRootRegistry,
     ethRegistry,
     rootRegistry: getAddress(rootRegistry),
     rootResolver: getAddress(rootResolver),

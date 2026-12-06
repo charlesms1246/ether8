@@ -4,7 +4,7 @@ import "server-only";
 import { rpcAccountChain } from "@ether8/ensip28/chain";
 import { type Reason, verifyAll } from "@ether8/ensip28";
 import { type Address, type Hex, getAddress, isAddressEqual, namehash } from "viem";
-import { claimed, identityAbi, providerBookAbi, transfer } from "./abi";
+import { claimed, identityAbi, providerBookAbi, textUpdated } from "./abi";
 import { CHAIN, client, describe, scanLogs } from "./chain";
 import { config } from "./config";
 import { readMany } from "./records";
@@ -35,7 +35,18 @@ export type Provider = {
   accounts: AccountVerdict[];
   accountsError: string | null;
   agent:
-    | { agentId: bigint; registry: Address; key: string; ensRecord: string | null; owner: Address | null; namesEns: boolean | null }
+    | {
+        agentId: bigint;
+        registry: Address;
+        key: string;
+        ensRecord: string | null;
+        /** Why the record could not be read; null when it was read (set or not). */
+        ensError: string | null;
+        owner: Address | null;
+        /** ownerOf(agentId) is the provider: the registration really belongs to it. */
+        ownerIsProvider: boolean | null;
+        namesEns: boolean | null;
+      }
     | null;
   agentNote: string | null;
 };
@@ -166,14 +177,50 @@ export async function readProviders(tree: Tree): Promise<Providers> {
         paymentPreference: first.data["payment-preference"],
       };
 
-      // ENSIP-28: every listed account, judged on its own proof record.
-      const accounts = listedAccounts(first.data[listKey]);
-      if (accounts.length > 0) {
+      // ENSIP-25: the agent id is named by the provider's own `agent-registration[<registry>][<id>]`
+      // record. Its key is found in the TextUpdated history of the name's resolver, which the
+      // tree created, so the scan starts at the tree's first block and never walks the registry.
+      const registry = cfg.identityRegistry;
+      let agentId: bigint | null = null;
+      if (!registry) provider.agentNote = "ERC8004_IDENTITY_REGISTRY is not configured";
+      else if (cfg.fromBlock === null) provider.agentNote = "ETHER8_FROM_BLOCK is not configured, so the record history cannot be bounded";
+      else {
         try {
-          const proofKeys = accounts.map((a) => `${listKey}[${a.toLowerCase()}]`);
-          const [proofs] = await readMany(tree.universalResolver, [name], { data: proofKeys });
-          if ("error" in proofs) throw new Error(proofs.error);
-          const listing = accounts.map((account, j) => ({ account, record: (proofs.data[proofKeys[j]] ?? "0x") as Hex }));
+          const prefix = `agent-registration[${erc7930(chainId, registry)}][`;
+          const scan = await scanLogs({ address: first.resolver, events: [textUpdated], fromBlock: cfg.fromBlock, toBlock: block.number });
+          for (const log of scan.logs) {
+            const key = String(log.args.key);
+            const id = key.startsWith(prefix) && key.endsWith("]") ? key.slice(prefix.length, -1) : "";
+            if (/^\d+$/.test(id) && log.args.value) agentId = BigInt(id);
+          }
+          if (agentId === null) provider.agentNote = `no ${prefix}…] record was written to ${name} since block ${scan.from}`;
+        } catch (error) {
+          provider.agentNote = `registration unavailable: ${describe(error)}`;
+        }
+      }
+      const agentKey = registry && agentId !== null ? `agent-registration[${erc7930(chainId, registry)}][${agentId}]` : null;
+
+      // The proofs of every listed account and the agent record in one read; the registration in parallel.
+      const accounts = listedAccounts(first.data[listKey]);
+      const proofKeys = accounts.map((a) => `${listKey}[${a.toLowerCase()}]`);
+      const [second, owner, uri] = await Promise.all([
+        proofKeys.length || agentKey
+          ? readMany(tree.universalResolver, [name], { text: agentKey ? [agentKey] : [], data: proofKeys }).then((r) => r[0])
+          : null,
+        registry && agentId !== null
+          ? c.readContract({ address: registry, abi: identityAbi, functionName: "ownerOf", args: [agentId] }).catch(() => null)
+          : null,
+        registry && agentId !== null
+          ? c.readContract({ address: registry, abi: identityAbi, functionName: "tokenURI", args: [agentId] }).catch(() => null)
+          : null,
+      ]);
+
+      // ENSIP-28: every listed account, judged on its own proof record.
+      if (accounts.length === 0) provider.accountsError = `no ${listKey} record`;
+      else {
+        try {
+          if (!second || "error" in second) throw new Error(second?.error ?? "no answer");
+          const listing = accounts.map((account, j) => ({ account, record: (second.data[proofKeys[j]] ?? "0x") as Hex }));
           const verdicts = await verifyAll(
             await rpcAccountChain(c),
             { recordsChainId: BigInt(chainId), node: namehash(name), accountChainId: BigInt(chainId), now: block.timestamp },
@@ -188,48 +235,19 @@ export async function readProviders(tree: Tree): Promise<Providers> {
         } catch (error) {
           provider.accountsError = describe(error);
         }
-      } else {
-        provider.accountsError = `no ${listKey} record`;
       }
 
-      // ENSIP-25: the registration minted to the provider, and the record that links it back.
-      if (!cfg.identityRegistry) {
-        provider.agentNote = "ERC8004_IDENTITY_REGISTRY is not configured";
-      } else {
-        try {
-          const registry = cfg.identityRegistry;
-          const mints = await scanLogs({
-            address: registry,
-            events: [transfer],
-            args: { to: address },
-            // A registration can predate this deployment of the tree: search the registry's history.
-            fromBlock: 0n,
-            toBlock: block.number,
-          });
-          const last = mints.logs.at(-1);
-          if (!last) {
-            provider.agentNote = "no ERC-8004 registration was minted to this provider";
-          } else {
-            const agentId = last.args.tokenId as bigint;
-            const key = `agent-registration[${erc7930(chainId, registry)}][${agentId}]`;
-            const [owner, uri, linked] = await Promise.all([
-              c.readContract({ address: registry, abi: identityAbi, functionName: "ownerOf", args: [agentId] }).catch(() => null),
-              c.readContract({ address: registry, abi: identityAbi, functionName: "tokenURI", args: [agentId] }).catch(() => null),
-              readMany(tree.universalResolver, [name], { text: [key] }),
-            ]);
-            const record = linked[0];
-            provider.agent = {
-              agentId,
-              registry,
-              key,
-              ensRecord: "error" in record ? null : record.text[key],
-              owner: owner ? getAddress(owner) : null,
-              namesEns: uri ? registrationNames(uri, name) : null,
-            };
-          }
-        } catch (error) {
-          provider.agentNote = `registration unavailable: ${describe(error)}`;
-        }
+      if (registry && agentKey && agentId !== null) {
+        provider.agent = {
+          agentId,
+          registry,
+          key: agentKey,
+          ensRecord: second && !("error" in second) ? second.text[agentKey] : null,
+          ensError: !second ? "no answer" : "error" in second ? second.error : null,
+          owner: owner ? getAddress(owner) : null,
+          ownerIsProvider: owner ? isAddressEqual(owner, address) : null,
+          namesEns: uri ? registrationNames(uri, name) : null,
+        };
       }
       return provider;
     }),

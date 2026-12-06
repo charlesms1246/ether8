@@ -4,9 +4,24 @@
 import "server-only";
 import { type Answer, resolve as sdkResolve } from "@ether8/sdk";
 import { parseName } from "@ether8/names";
-import { type Address, type Hex, BaseError, ContractFunctionRevertedError, ccipRequest, decodeAbiParameters, decodeErrorResult, encodeFunctionData, fromHex, getAddress } from "viem";
+import { cacheLife } from "next/cache";
+import {
+  type Address,
+  type Hex,
+  BaseError,
+  ContractFunctionRevertedError,
+  ccipRequest,
+  concat,
+  decodeAbiParameters,
+  decodeErrorResult,
+  decodeFunctionResult,
+  encodeAbiParameters,
+  encodeFunctionData,
+  fromHex,
+  getAddress,
+} from "viem";
 import { resolverAbi, searchResolverAbi, universalResolverAbi } from "./abi";
-import { CHAIN, ccipClient, client, describe } from "./chain";
+import { CHAIN, client, describe } from "./chain";
 import { config } from "./config";
 import { type RecordSpec, type Records, decodeRecords, decodeWeights, dnsEncode, recordCalls } from "./records";
 
@@ -80,7 +95,8 @@ export type Search = {
   records: Records | null;
   recordsError: string | null;
   weights: { address: Address; weight: number }[] | null;
-  sdk: { ok: true; answer: Answer } | { ok: false; error: string } | null;
+  /** The SDK's verdict on `name`: the dictionary's canonical reading, else the gateway's canonical name. */
+  sdk: ({ ok: true; answer: Answer } | { ok: false; error: string }) & { name: string } | null;
   block: bigint;
 };
 
@@ -122,11 +138,28 @@ function offchainLookup(error: unknown) {
   try {
     const decoded = decodeErrorResult({ abi: searchResolverAbi, data: raw });
     if (decoded.errorName !== "OffchainLookup") return null;
-    const [sender, urls, callData] = decoded.args as readonly [Address, readonly string[], Hex, Hex, Hex];
-    return { sender: getAddress(sender), urls: [...urls], callData };
+    const [sender, urls, callData, callback, extraData] = decoded.args as readonly [Address, readonly string[], Hex, Hex, Hex];
+    return { sender: getAddress(sender), urls: [...urls], callData, callback, extraData };
   } catch {
     return null;
   }
+}
+
+/** A resolver's gateway URLs, or null if it has none to give; the same for every query. */
+async function resolverGateways(resolver: Address): Promise<string[] | null> {
+  "use cache";
+  cacheLife("chain");
+  return client()
+    .readContract({ address: resolver, abi: searchResolverAbi, functionName: "gateways" })
+    .then((u) => [...u])
+    .catch(() => null);
+}
+
+/** The chain head, shared by every query for a few seconds. */
+async function head(): Promise<bigint> {
+  "use cache";
+  cacheLife("block");
+  return client().getBlockNumber();
 }
 
 /** Resolves `name`, which lib/query.ts has already validated and normalised from `query`. */
@@ -136,7 +169,7 @@ export async function search(query: string, name: string): Promise<Search> {
   const ur = cfg.universalResolver;
   const reading = parseName(name);
   const c = client();
-  const block = await c.getBlockNumber();
+  const block = await head();
   const dns = dnsEncode(name);
   const request = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [recordCalls(name, DETAIL_SPEC)] });
 
@@ -150,18 +183,22 @@ export async function search(query: string, name: string): Promise<Search> {
   }
 
   // Ask the resolver directly, CCIP-Read off: an OffchainLookup revert means the answer comes
-  // through the gateway; a plain return means it is on chain.
+  // through the gateway; a plain return means it is on chain, and is the answer itself.
   let path: Search["path"] = "unknown";
   let gateway: Gateway = { state: "not_asked", reason: "no resolver" };
+  let records: Records | null = null;
+  let recordsError: string | null = resolverError ? `no resolver: ${resolverError}` : null;
   if (resolver) {
     try {
-      await c.readContract({ address: resolver, abi: resolverAbi, functionName: "resolve", args: [dns, request] });
+      const result = await c.readContract({ address: resolver, abi: resolverAbi, functionName: "resolve", args: [dns, request] });
       path = "onchain";
       gateway = { state: "not_asked", reason: "the resolver answered on chain; no offchain lookup was requested" };
+      records = decodeRecords(DETAIL_SPEC, result, resolver);
     } catch (error) {
       const lookup = offchainLookup(error);
       if (!lookup) {
         gateway = { state: "not_asked", reason: `the resolver reverted: ${describe(error)}` };
+        recordsError = `the resolver reverted: ${describe(error)}`;
       } else {
         path = "gateway";
         try {
@@ -176,37 +213,30 @@ export async function search(query: string, name: string): Promise<Search> {
             answer = null;
           }
           gateway = { state: "answered", urls: lookup.urls, sender: lookup.sender, answer, raw };
+          // EIP-3668: hand the gateway's answer to the resolver's callback, which checks the
+          // signature and the proof, exactly as the Universal Resolver would; no second fetch.
+          try {
+            const { data } = await c.call({
+              to: lookup.sender,
+              data: concat([lookup.callback, encodeAbiParameters([{ type: "bytes" }, { type: "bytes" }], [raw, lookup.extraData])]),
+            });
+            const result = decodeFunctionResult({ abi: resolverAbi, functionName: "resolve", data: data ?? "0x" });
+            records = decodeRecords(DETAIL_SPEC, result, resolver);
+          } catch (error) {
+            recordsError = `the resolver refused the gateway's answer: ${describe(error)}`;
+          }
         } catch (error) {
           gateway = { state: "offline", urls: lookup.urls, sender: lookup.sender, reason: describe(error) };
+          recordsError = "gateway offline: the resolver needs the search gateway to answer this name";
         }
       }
-    }
-  }
-
-  // The answer an ENS client gets: the Universal Resolver, following any offchain lookup.
-  let records: Records | null = null;
-  let recordsError: string | null = null;
-  if (gateway.state === "offline") {
-    recordsError = "gateway offline: the resolver needs the search gateway to answer this name";
-  } else {
-    try {
-      const read = () =>
-        ccipClient().readContract({ address: ur, abi: universalResolverAbi, functionName: "resolve", args: [dns, request] });
-      // Following the lookup fetches the gateway again, so it takes a slot too.
-      const [result, answeredBy] = path === "gateway" ? await withGatewaySlot(() => withTimeout(read(), GATEWAY_TIMEOUT_MS * 2)) : await read();
-      records = decodeRecords(DETAIL_SPEC, result, answeredBy);
-    } catch (error) {
-      recordsError = describe(error);
     }
   }
 
   // A name with no record of its own is what the search gateway is for. If the resolver that
   // answered it has no gateway on chain, search degrades to the default record: say so.
   if (path === "onchain" && resolver && records && records.text.status === "unresolved" && !records.text.canonical) {
-    const urls = await c
-      .readContract({ address: resolver, abi: searchResolverAbi, functionName: "gateways" })
-      .then((u) => [...u])
-      .catch(() => null);
+    const urls = await resolverGateways(resolver);
     if (!urls || urls.length === 0) {
       gateway = {
         state: "offline",
@@ -219,14 +249,25 @@ export async function search(query: string, name: string): Promise<Search> {
     }
   }
 
-  // The SDK's verdict on the canonical reading: what an agent would act on.
+  // The SDK's verdict: what an agent would act on. A misspelling has no dictionary reading, so the
+  // gateway's canonical name is the one an agent re-resolves (the page tells it to).
+  const sdkName = reading.match
+    ? reading.name
+    : gateway.state === "answered" && gateway.answer?.canonical
+      ? gateway.answer.canonical
+      : null;
   let sdk: Search["sdk"] = null;
-  if (reading.match && cfg.rpcUrls[0]) {
-    try {
-      sdk = { ok: true, answer: await sdkResolve(reading.name, { rpcUrl: cfg.rpcUrls[0], universalResolver: ur }) };
-    } catch (error) {
-      sdk = { ok: false, error: describe(error) };
+  if (sdkName) {
+    let last = "no RPC endpoint is configured";
+    for (const rpcUrl of cfg.rpcUrls) {
+      try {
+        sdk = { ok: true, name: sdkName, answer: await sdkResolve(sdkName, { rpcUrl, universalResolver: ur }) };
+        break;
+      } catch (error) {
+        last = describe(error);
+      }
     }
+    sdk ??= { ok: false, name: sdkName, error: last };
   }
 
   return {

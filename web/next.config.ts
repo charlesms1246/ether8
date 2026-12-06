@@ -38,10 +38,14 @@ const nextConfig: NextConfig = {
   // time (an expiry under five minutes keeps them out of the prerendered shell).
   cacheLife: {
     chain: { stale: 30, revalidate: 15, expire: 60 },
+    // Query-independent reads on a per-request page (the chain head): about one Sepolia block.
+    block: { stale: 12, revalidate: 12, expire: 15 },
   },
   // The repo's own packages ship TypeScript source; they are installed as copies (.npmrc
   // install-links) and compiled here, so their logic is reused, not duplicated.
   transpilePackages: ["@ether8/names", "@ether8/ensip28", "@ether8/sdk"],
+  // lib/tree.ts hashes the bundled dictionary file to compare it with the hash pinned on chain.
+  outputFileTracingIncludes: { "/*": ["./node_modules/@ether8/names/dictionary.json"] },
   partialPrefetching: true,
   turbopack: {
     rules: {

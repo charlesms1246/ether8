@@ -30,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <h1 className="brand">
             <Link href="/">Ether8</Link>
           </h1>
-          <p className="tagline">Search as ENS resolution. Every value on this site is read live from Ethereum Sepolia.</p>
+          <p className="tagline">Search as ENS resolution. Chain values are read live from Ethereum Sepolia; search answers come from the signed search gateway, and the root, qualifiers and intents from the published dictionary, checked against the hash pinned on chain.</p>
         </header>
         <main id="main" tabIndex={-1}>{children}</main>
         <footer className="site-footer">

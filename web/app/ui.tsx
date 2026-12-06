@@ -113,6 +113,32 @@ export function time(seconds: bigint | number | null | undefined) {
   return `${new Date(Number(seconds) * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC`;
 }
 
+/** A readable amount with its raw integer kept beside it. */
+export function Amount({ value, decimals, unit, raw }: { value: bigint | null | undefined; decimals: number; unit: string; raw: string }) {
+  if (value === null || value === undefined) return <span className="muted">unavailable</span>;
+  return (
+    <span>
+      {formatUnits(value, decimals)} {unit} <span className="muted small mono">({value.toString()} {raw})</span>
+    </span>
+  );
+}
+
+/**
+ * A CCA Q96 price (currency base units per unit base unit, times 2^96) as currency per whole unit,
+ * with the raw integer kept beside it.
+ */
+export function Q96({ value, unitDecimals, currency }: { value: bigint | null | undefined; unitDecimals: number | null; currency: { symbol: string; decimals: number } | null }) {
+  if (value === null || value === undefined) return <span className="muted">unavailable</span>;
+  const raw = <span className="muted small mono">(Q96 {value.toString()})</span>;
+  if (unitDecimals === null || !currency) return raw;
+  const perUnit = (value * 10n ** BigInt(unitDecimals)) >> 96n;
+  return (
+    <span>
+      {formatUnits(perUnit, currency.decimals)} {currency.symbol} per unit {raw}
+    </span>
+  );
+}
+
 export const units = (value: bigint | null | undefined, decimals: number) =>
   value === null || value === undefined ? "none" : formatUnits(value, decimals);
 

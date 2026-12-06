@@ -1,76 +1,93 @@
 // Cached entry points for the pages. Every read is live and kept for at most a few seconds
-// (the "chain" profile in next.config.ts); a failure is returned as a shown reason, never as data.
+// (the "chain" profile in next.config.ts). A failure is thrown out of the cached function, so it
+// is never cached, and returned to the page as a shown reason, never as data.
 import "server-only";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { readAuction } from "./auction";
-import { attempt } from "./chain";
+import { Unavailable, attempt, describe } from "./chain";
 import { readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
 import { search } from "./search";
 import { readTitles } from "./titles";
-import { discoverTree } from "./tree";
+import { type Tree, discoverTree } from "./tree";
 
-export async function liveTree() {
+async function cachedTree() {
   "use cache";
   cacheLife("chain");
-  return attempt(discoverTree);
+  return discoverTree();
 }
 
-async function withTree<T>(read: (tree: Awaited<ReturnType<typeof discoverTree>>) => Promise<T>) {
-  const tree = await liveTree();
-  if (!tree.ok) return { ok: false as const, error: `tree not discovered: ${tree.error}` };
-  return attempt(() => read(tree.value));
+export const liveTree = () => attempt(cachedTree);
+
+async function tree(): Promise<Tree> {
+  try {
+    return await cachedTree();
+  } catch (error) {
+    throw new Unavailable(`tree not discovered: ${describe(error)}`);
+  }
 }
 
-export async function liveTitles() {
+async function cachedTitles() {
   "use cache";
   cacheLife("chain");
-  return withTree(readTitles);
+  return readTitles(await tree());
 }
 
-export async function liveScores() {
+async function cachedScores() {
   "use cache";
   cacheLife("chain");
-  return withTree(readScores);
+  return readScores(await tree());
 }
 
-export async function liveProviders() {
+async function cachedProviders() {
   "use cache";
   cacheLife("chain");
-  return withTree(readProviders);
+  return readProviders(await tree());
 }
 
-export async function liveRoute() {
+async function cachedRoute() {
   "use cache";
   cacheLife("chain");
-  return withTree(readRoute);
+  return readRoute(await tree());
 }
 
-export async function liveAuction() {
+async function cachedAuction() {
   "use cache";
   cacheLife("chain");
-  return withTree(readAuction);
+  return readAuction(await tree());
+}
+
+export const liveTitles = () => attempt(cachedTitles);
+export const liveScores = () => attempt(cachedScores);
+export const liveProviders = () => attempt(cachedProviders);
+export const liveRoute = () => attempt(cachedRoute);
+export const liveAuction = () => attempt(cachedAuction);
+
+/** Any lookup is bounded below the pages' 30 s maxDuration. */
+const SEARCH_TIMEOUT_MS = 25_000;
+
+function bounded<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Unavailable("the lookup timed out")), SEARCH_TIMEOUT_MS);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Only names that are exactly canonical are cached, so arbitrary input never fills the cache. */
-export async function liveCanonicalSearch(name: string) {
+async function cachedCanonicalSearch(name: string) {
   "use cache";
   cacheLife("chain");
-  return attempt(() => search(name, name));
+  return bounded(search(name, name));
 }
 
-/** Any other valid name: resolved per request, within a bound. */
-const SEARCH_TIMEOUT_MS = 25_000;
+export const liveCanonicalSearch = (name: string) => attempt(() => cachedCanonicalSearch(name));
 
+/** Any other valid name: resolved per request, within a bound. */
 export async function searchOnce(query: string, name: string) {
   // Uncached chain I/O belongs to the request, not to a prerender.
   await connection();
-  return attempt(() =>
-    Promise.race([
-      search(query, name),
-      new Promise<never>((_, fail) => setTimeout(() => fail(new Error("the lookup timed out")), SEARCH_TIMEOUT_MS)),
-    ]),
-  );
+  return attempt(() => bounded(search(query, name)));
 }

@@ -7,7 +7,7 @@ export async function TreeSection() {
     <Section
       id="tree"
       title="Contracts, discovered from the name"
-      intro="Nothing below is configured by address. The Universal Resolver's root registry leads to the root name, its registry and resolver; the titles (or, before any award, the title registries' role grants) lead to the awarder, the ranker, the scorebook and the provider book. Each link is checked in both directions."
+      intro="Only entry points are configured: the RPC, the Universal Resolver, the RouteHook and the ERC-8004 registry (each checked against the tree where it can be). Everything else is found from the name: the Universal Resolver's root registry leads to the root name, its registry and resolver; the titles (or, before any award, the title registries' role grants) lead to the awarder, the ranker, the scorebook and the provider book. Each link is checked in both directions."
     >
       {!tree.ok ? (
         <Unavailable what="Tree discovery" reason={tree.error} />
@@ -24,6 +24,24 @@ export async function TreeSection() {
                 <Addr address={tree.value.rootResolver} />{" "}
                 {tree.value.search ? <Badge tone="good">SearchResolver</Badge> : <Badge tone="neutral">title resolver, no search gateway</Badge>}
               </span>,
+            ],
+            [
+              "Dictionary",
+              tree.value.search ? (
+                <span key="dict">
+                  {tree.value.search.matches ? (
+                    <Badge tone="good">bundled copy matches the hash pinned on chain</Badge>
+                  ) : (
+                    <Badge tone="bad">mismatch: the bundled dictionary is not the one pinned on chain</Badge>
+                  )}
+                  <div className="mono small break">on chain {tree.value.search.dictionary}</div>
+                  {tree.value.search.matches ? null : <div className="mono small break">bundled {tree.value.search.bundled}</div>}
+                </span>
+              ) : (
+                <span key="dict" className="muted">
+                  unavailable: no SearchResolver pins a dictionary hash
+                </span>
+              ),
             ],
             ["Title resolver", <Addr key="tr" address={tree.value.titleResolver} />],
             ["Provider registry", <Addr key="pr" address={tree.value.providerRegistry} />],

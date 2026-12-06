@@ -12,7 +12,7 @@ import type { Tree } from "./tree";
 export const TITLE_QUALIFIERS = ["best", "cheapest", "second", "featured"] as const;
 
 export const TITLE_SPEC = {
-  text: ["status", "canonical", "root", "ranking", "rankingRule", "epoch", "claimed", "search"],
+  text: ["status", "root", "rankingRule", "epoch", "claimed"],
   data: ["weights", "validUntil"],
   addr: true,
 } as const;
@@ -21,9 +21,9 @@ export type Title = {
   name: string;
   qualifier: string;
   family: "organic" | "sponsored";
-  reserved: boolean;
+  /** Null when AliasManager.isCanonical could not be read. */
+  reserved: boolean | null;
   status: string | null;
-  ranking: string | null;
   rankingRule: string | null;
   epoch: string | null;
   claimed: string | null;
@@ -60,12 +60,11 @@ export async function readTitles(tree: Tree): Promise<{ intents: IntentTitles[];
   const titles: Title[] = rows.map((row, i) => {
     const r = records[i];
     const family = sponsored.has(row.qualifier) ? "sponsored" : "organic";
-    const base = { name: row.name, qualifier: row.qualifier, family, reserved: reserved[i].result === true } as const;
+    const base = { name: row.name, qualifier: row.qualifier, family, reserved: reserved[i].status === "success" ? reserved[i].result === true : null } as const;
     if ("error" in r) {
       return {
         ...base,
         status: null,
-        ranking: null,
         rankingRule: null,
         epoch: null,
         claimed: null,
@@ -83,7 +82,6 @@ export async function readTitles(tree: Tree): Promise<{ intents: IntentTitles[];
     return {
       ...base,
       status: r.text.status,
-      ranking: r.text.ranking,
       rankingRule: r.text.rankingRule,
       epoch: r.text.epoch,
       claimed: r.text.claimed,

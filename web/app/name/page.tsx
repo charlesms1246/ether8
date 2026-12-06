@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { liveCanonicalSearch, searchOnce } from "@/lib/live";
+import { liveCanonicalSearch, liveProviders, searchOnce } from "@/lib/live";
+import type { Provider } from "@/lib/providers";
 import { validateQuery } from "@/lib/query";
 import type { Search } from "@/lib/search";
 import { SearchForm } from "../search-form";
-import { providerLabels } from "../sections/labels";
 import { Addr, Badge, KV, Loading, NameLink, Section, Unavailable, Weights, time, TableWrap } from "../ui";
 
 export const metadata: Metadata = { title: "Ether8: resolve a name" };
@@ -27,6 +27,9 @@ export default function NamePage({ searchParams }: Props) {
     </>
   );
 }
+
+/** SearchResolver index entry statuses (SearchResolver.sol: listed 0 < live 1 < routable 2). */
+const ENTRY_STATUS = ["listed", "live", "routable"];
 
 const REASONS: Record<string, string> = {
   invalid_name: "not a valid name of one or two labels under the root",
@@ -63,10 +66,13 @@ async function Resolution({ searchParams }: Props) {
       </>
     );
   }
-  const [result, labels] = await Promise.all([
+  const [result, providers] = await Promise.all([
     valid.canonical ? liveCanonicalSearch(valid.name) : searchOnce(query, valid.name),
-    providerLabels(),
+    liveProviders(),
   ]);
+  const labels = new Map<string, string>();
+  if (providers.ok) for (const p of providers.value.providers) if (p.label) labels.set(p.address, p.label);
+  const provider = providers.ok && result.ok ? (providers.value.providers.find((p) => p.name === result.value.name) ?? null) : null;
   return (
     <>
       <Section id="resolve" title="Resolve a name">
@@ -77,13 +83,13 @@ async function Resolution({ searchParams }: Props) {
           <Unavailable what="Resolution" reason={result.error} />
         </Section>
       ) : (
-        <Detail s={result.value} labels={labels} />
+        <Detail s={result.value} typed={shown} labels={labels} provider={provider} />
       )}
     </>
   );
 }
 
-function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
+function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labels: Map<string, string>; provider: Provider | null }) {
   const r = s.records;
   const shownText = r ? Object.entries(r.text).filter(([, v]) => v !== null) : [];
   const shownData = r ? Object.entries(r.data).filter(([k, v]) => v !== null && k !== "weights") : [];
@@ -92,9 +98,9 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
       <Section id="answer" title={s.name}>
         <KV
           items={[
-            ["Typed", <span key="t" className="mono">{s.query}</span>],
+            ["Typed", <span key="t" className="mono">{typed}</span>],
             [
-              "Tokenizer reading (published dictionary)",
+              "Reading",
               s.reading.match ? (
                 <span key="r">
                   <NameLink name={s.reading.name} /> <Badge tone="neutral">{s.reading.family}</Badge>
@@ -106,6 +112,10 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
                 // The exact parse failed but the gateway's bounded spelling correction found a name.
                 <span key="r">
                   <NameLink name={s.gateway.answer.canonical} /> <Badge tone="warn">spelling corrected by the gateway</Badge>
+                </span>
+              ) : provider ? (
+                <span key="r">
+                  <Badge tone="neutral">provider name</Badge> a provider&rsquo;s own name, not a title
                 </span>
               ) : (
                 <span key="r">
@@ -129,7 +139,7 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
         />
       </Section>
 
-      <Section id="records" title="Records" intro="What the ENS Universal Resolver returns for this name, with CCIP-Read followed.">
+      <Section id="records" title="Records" intro="What the name's resolver, found through the ENS Universal Resolver, returns for this name, with CCIP-Read followed: the gateway's signed answer goes to the resolver's callback, which checks it.">
         {!r ? (
           <Unavailable what="Records" reason={s.recordsError ?? "no answer"} />
         ) : (
@@ -174,6 +184,35 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
                       <td>
                         <Weights weights={s.weights} labels={labels} />
                       </td>
+                    </tr>
+                  ) : null}
+                  {provider?.agent ? (
+                    <tr>
+                      <th scope="row" className="mono break">
+                        text {provider.agent.key}
+                      </th>
+                      <td>
+                        {provider.agent.ensError ? (
+                          <span className="muted">unavailable: {provider.agent.ensError}</span>
+                        ) : (
+                          <span className="mono">{provider.agent.ensRecord ?? "unset"}</span>
+                        )}
+                        <div className="muted small">
+                          ENSIP-25: ERC-8004 agent #{provider.agent.agentId.toString()}, ownerOf{" "}
+                          {provider.agent.owner === null
+                            ? "unavailable"
+                            : provider.agent.ownerIsProvider
+                              ? "is this provider"
+                              : "is not this provider"}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : provider?.agentNote ? (
+                    <tr>
+                      <th scope="row" className="mono">
+                        text agent-registration[…]
+                      </th>
+                      <td className="muted">{provider.agentNote}</td>
                     </tr>
                   ) : null}
                   {shownData.map(([k, v]) => (
@@ -225,7 +264,10 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
               ["Intent", s.gateway.answer.intent],
               ["Endpoint", <span key="e" className="mono break">{s.gateway.answer.endpoint}</span>],
               ["Index epoch", s.gateway.answer.epoch.toString()],
-              ["Entry status", String(s.gateway.answer.status)],
+              [
+                "Entry status",
+                `${ENTRY_STATUS[s.gateway.answer.status] ?? "unknown"} (${s.gateway.answer.status})`,
+              ],
               ["Entry hash", <span key="h" className="mono break">{s.gateway.answer.entryHash}</span>],
               ["Dictionary", <span key="d" className="mono break">{s.gateway.answer.dictionary}</span>],
               ["Expires", time(s.gateway.answer.expires)],
@@ -241,14 +283,15 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
         )}
       </Section>
 
-      <Section id="verdict" title="Agent verdict" intro="What the Ether8 SDK decides for the canonical reading, with CCIP-Read off: only a live, unexpired record under the trusted root may be paid on.">
+      <Section id="verdict" title="Agent verdict" intro="What the Ether8 SDK decides for the canonical reading (or, for a misspelling, the gateway's canonical name), with CCIP-Read off: only a live, unexpired record under the trusted root may be paid on.">
         {!s.sdk ? (
-          <p className="muted">No canonical reading, so the SDK resolves nothing.</p>
+          <p className="muted">Neither the dictionary nor the gateway gives a canonical name, so the SDK resolves nothing.</p>
         ) : !s.sdk.ok ? (
           <Unavailable what="SDK verdict" reason={s.sdk.error} />
         ) : s.sdk.answer.state === "live" ? (
           <KV
             items={[
+              ["Resolved", <NameLink key="n" name={s.sdk.name} />],
               ["State", <Badge key="s" tone="good">live</Badge>],
               ["Holder", <Addr key="h" address={s.sdk.answer.holder} label={labels.get(s.sdk.answer.holder)} />],
               ["Providers", <Weights key="w" weights={s.sdk.answer.providers} labels={labels} />],
