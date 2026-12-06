@@ -10,6 +10,8 @@ export type OnchainStats = {
   perChain: Record<string, { listed: number; live: number; withIntent: number; scored: number }>;
   /** Per intent: entries per chain id. */
   perIntent: Record<string, Record<string, number>>;
+  /** Per chain id: entries by what their liveness was measured on (`livenessBasis`), and entries with service contracts. */
+  bases: Record<string, { counts: Record<string, number>; withServices: number }>;
   /**
    * The best TOP entries by activityScore (> 0 only), keyed `<intent>@eip155:<chainId>` and, for
    * the action across all its asset pairs, `<action>-*@eip155:<chainId>`.
@@ -18,7 +20,7 @@ export type OnchainStats = {
 };
 
 export function newOnchainStats(): OnchainStats {
-  return { perChain: {}, perIntent: {}, top: {} };
+  return { perChain: {}, perIntent: {}, bases: {}, top: {} };
 }
 
 function push(list: Ranked[], item: Ranked) {
@@ -31,6 +33,10 @@ export function addOnchain(stats: OnchainStats, entry: Entry) {
   const chain = String(entry.chainId);
   const c = (stats.perChain[chain] ??= { listed: 0, live: 0, withIntent: 0, scored: 0 });
   c[entry.status]++;
+  const bases = (stats.bases[chain] ??= { counts: {}, withServices: 0 });
+  const basis = entry.livenessBasis ?? "none";
+  bases.counts[basis] = (bases.counts[basis] ?? 0) + 1;
+  if ((entry.services?.length ?? 0) > 0) bases.withServices++;
   if (!entry.intent) return;
   c.withIntent++;
   const per = (stats.perIntent[entry.intent] ??= {});

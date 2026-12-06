@@ -1,5 +1,6 @@
 // Runs against a local anvil fork of Sepolia. A fresh stock resolver is put on the root name by
 // impersonating its owner, then records are written the way the tree's contracts write them.
+import { type AddressInfo, createServer } from "node:net";
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { after, before, describe, test } from "node:test";
@@ -35,7 +36,13 @@ const abi = parseAbi([
 // SET_ADDRESS, SET_TEXT, SET_DATA, LINK
 const ROLES = (1n << 0n) | (1n << 4n) | (1n << 24n) | (1n << 28n);
 
-const PORT = 8599;
+// A free port from the OS, so parallel runs and other sessions' anvils never collide.
+const PORT = await new Promise<number>((done) => {
+  const server = createServer().listen(0, "127.0.0.1", () => {
+    const { port } = server.address() as AddressInfo;
+    server.close(() => done(port));
+  });
+});
 const LOCAL = `http://127.0.0.1:${PORT}`;
 const env = (key: string) => process.env[key] as string;
 
@@ -149,8 +156,9 @@ describe("resolve on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, ()
 
     const live = await resolve("ethtousdswap.ether8.eth", config);
     assert.ok(live.state === "live", JSON.stringify(live, (_, v) => (typeof v === "bigint" ? `${v}` : v)));
-    const { blockNumber, ...rest } = live;
+    const { blockNumber, readAt, ...rest } = live;
     assert.ok(blockNumber > 0n);
+    assert.equal(readAt, (await client.getBlock({ blockNumber })).timestamp);
     assert.deepEqual(rest, {
       state: "live",
       name: "best.swap-eth-usd.ether8.eth",

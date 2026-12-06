@@ -265,6 +265,37 @@ export async function getJsonGuarded(
   }
 }
 
+/**
+ * A text document from one named host: https only, the host on the allow-list, public addresses only,
+ * no redirects, at most `cap` bytes and 8 s. Null on any failure. Used for source files that
+ * catalogues publish (DefiLlama's adapters); never for anything an entry points at.
+ */
+export async function getTextGuarded(
+  url: string,
+  hosts: readonly string[],
+  cap = 1024 * 1024,
+  resolve: Lookup = dnsLookup,
+  get: typeof fetch = fetch,
+): Promise<string | null> {
+  try {
+    if (!hosts.includes(new URL(url).hostname)) return null;
+    if (!(await publicHttps(url, resolve))) return null;
+    await sleep(DELAY_MS);
+    const res = await get(url, {
+      headers: { "user-agent": USER_AGENT },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.status < 200 || res.status >= 300) {
+      await res.body?.cancel();
+      return null;
+    }
+    return await readCapped(res, cap);
+  } catch {
+    return null;
+  }
+}
+
 export type ProbeKind = "get" | "mcp";
 
 /** The probe that fits the endpoint kind. */

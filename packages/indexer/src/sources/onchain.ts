@@ -14,8 +14,9 @@
 import { DICTIONARY } from "@ether8/names";
 import { getAddress } from "viem";
 import { type Entry, type Source, intentFor, makeEntry } from "../entry.ts";
-import { getJson } from "../http.ts";
+import { getJson, getTextGuarded } from "../http.ts";
 import { type RpcResult, chunks, rpcBatch } from "../rpc.ts";
+import { ADAPTER_HOST, type LivenessBasis, type Service, type ServiceReader, adapterAddresses, basisOf, readServices, serviceReader } from "./services.ts";
 
 const PROTOCOLS = "https://api.llama.fi/protocols";
 const POOLS = "https://yields.llama.fi/pools";
@@ -52,6 +53,8 @@ export type OnchainItem =
       kind: "protocol";
       chainId: number;
       slug: string;
+      /** DefiLlama's adapter path for it (`aave-v3/index.js`). */
+      module?: string;
       name: string;
       category: string;
       description: string;
@@ -62,6 +65,10 @@ export type OnchainItem =
       address?: string;
       /** Undefined when not read; null when the address has no code. */
       activity?: Activity | null;
+      /** The service contracts found and in use; undefined when they were not looked for. */
+      services?: Service[];
+      /** The window the services' transactions were counted over. */
+      serviceWindow?: { txBlocks: number; toBlock: number };
     }
   | {
       kind: "pool";
@@ -77,6 +84,8 @@ export type OnchainItem =
       volume24h?: number;
       /** The venue's activity on the same chain, when its token was read and emitted logs. */
       venueActivity?: Activity;
+      venueServices?: Service[];
+      serviceWindow?: { txBlocks: number; toBlock: number };
     };
 
 /** `0x…` (Ethereum by DefiLlama's convention) or `<chain>:0x…`; null for other chains or junk. */
@@ -119,6 +128,30 @@ export function activityScore(metrics: { tvlUsd: number; volume24h?: number }, a
   return Math.round(6000 * size + 4000 * rate);
 }
 
+/** What the evidence supports: services first, then the token's logs, then nothing. */
+function basisFor(services: Service[], token: Activity | undefined): LivenessBasis {
+  const fromServices = basisOf(services);
+  if (fromServices !== "none") return fromServices;
+  return token && token.logs > 0 ? "token-logs" : "none";
+}
+
+/** What a protocol may count: its busiest few, so a long adapter list cannot pad it. */
+const MAX_SERVICES = 10;
+const TOP_SERVICES = 3;
+/** The busiest few, by transactions and then logs. */
+function topServices(services: Service[]): Service[] {
+  return [...services].sort((a, b) => b.txs - a.txs || b.logs - a.logs).slice(0, TOP_SERVICES);
+}
+
+/** The services' activity as one reading: their logs over their log window, else their transactions over the transaction window. */
+function serviceActivity(services: Service[], window?: { txBlocks: number; toBlock: number }): Activity | undefined {
+  if (services.length === 0 || !window) return undefined;
+  const logs = services.reduce((n, s) => n + s.logs, 0);
+  if (logs > 0) return { blocks: Math.max(...services.map((s) => s.logBlocks)), logs, toBlock: window.toBlock };
+  const txs = services.reduce((n, s) => n + s.txs, 0);
+  return txs > 0 ? { blocks: window.txBlocks, logs: txs, toBlock: window.toBlock } : undefined;
+}
+
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 export function normaliseOnchain(item: OnchainItem): Entry | null {
@@ -130,8 +163,12 @@ export function normaliseOnchain(item: OnchainItem): Entry | null {
   if (item.kind === "protocol") {
     const action = CATEGORY_ACTION[item.category];
     const metrics = { tvlUsd: item.tvlUsd, volume24h: item.volume24h };
-    const activity = item.activity ?? undefined;
-    return makeEntry({
+    const token = item.activity ?? undefined;
+    const services = item.services ?? [];
+    const basis = basisFor(services, token);
+    // The service evidence ranks when there is any; otherwise the token's logs, which say less.
+    const evidence = serviceActivity(services, item.serviceWindow) ?? token;
+    const entry = makeEntry({
       source: "onchain",
       endpoint: item.address ? `eip155:${item.chainId}:${item.address}` : `defillama:${item.slug}`,
       host,
@@ -143,11 +180,16 @@ export function normaliseOnchain(item: OnchainItem): Entry | null {
       addressKind: item.address ? "token" : undefined,
       venue: item.slug,
       metrics,
-      activity: activity && { ...activity, scope: "self" },
-      activityScore: activityScore(metrics, activity),
+      activity: evidence && { ...evidence, scope: services.length > 0 ? "service" : "self" },
+      activityScore: activityScore(metrics, evidence),
+      services: services.length > 0 ? topServices(services) : undefined,
+      livenessBasis: basis,
+      livenessScope: "entry",
+      livenessWindow: item.serviceWindow,
     });
-    // makeEntry leaves status "listed". The address is the protocol's token, not a service contract,
-    // so its logs are evidence kept in `activity`, never "live": that needs a probed service contract.
+    // "live" means a service contract of the entry was in use; the token's logs alone never do.
+    if (basis === "service-transactions" || basis === "service-logs") entry.status = "live";
+    return entry;
   }
   const action = CATEGORY_ACTION[item.category];
   const assets = symbolAssets(item.symbol);
@@ -167,6 +209,9 @@ export function normaliseOnchain(item: OnchainItem): Entry | null {
     metrics,
     activity: item.venueActivity && { ...item.venueActivity, scope: "venue" },
     activityScore: activityScore(metrics, item.venueActivity),
+    livenessBasis: basisFor(item.venueServices ?? [], item.venueActivity),
+    livenessScope: "venue",
+    livenessWindow: item.serviceWindow,
   });
 }
 
@@ -182,7 +227,7 @@ export type ChainReader = {
 const CODE_BATCH = 50;
 const LOG_BATCH = 10;
 
-function rpcUrl(chainId: number): string {
+export function rpcUrl(chainId: number): string {
   const chain = CHAINS.find((c) => c.id === chainId);
   if (!chain) throw new Error(`no RPC for chain ${chainId}`);
   return process.env[chain.rpcEnv] || chain.rpc;
@@ -254,7 +299,12 @@ export async function readActivity(reader: ChainReader, chainId: number, address
   return out;
 }
 
-export type OnchainDeps = { reader: () => ChainReader; log?: (line: string) => void };
+export type OnchainDeps = {
+  reader: () => ChainReader;
+  log?: (line: string) => void;
+  /** Look for the service contracts of the largest protocols; absent, entries keep their token's evidence only. */
+  services?: { reader: () => ServiceReader; fetchText: (url: string) => Promise<string | null>; top: number };
+};
 
 /** The items, largest first, protocols before pools, bounded to `limit`; activity read for those kept. */
 export async function onchainItems(limit: number, deps: OnchainDeps): Promise<OnchainItem[]> {
@@ -291,6 +341,7 @@ export async function onchainItems(limit: number, deps: OnchainDeps): Promise<On
         kind: "protocol",
         chainId: chain.id,
         slug: p.slug,
+        module: typeof p.module === "string" ? p.module : undefined,
         name: String(p.name ?? p.slug),
         category: String(p.category ?? ""),
         description: typeof p.description === "string" ? p.description : "",
@@ -343,7 +394,64 @@ export async function onchainItems(limit: number, deps: OnchainDeps): Promise<On
     if (item.activity && item.activity.logs > 0) venueActivity.set(`${item.chainId}|${item.slug}`, item.activity);
   }
   for (const item of kept) if (item.kind === "pool") item.venueActivity = venueActivity.get(`${item.chainId}|${item.venue}`);
+  if (deps.services) await attachServices(kept, deps.services, deps.log);
   return kept;
+}
+
+/**
+ * Finds the service contracts of the `top` largest protocols (by TVL on each chain) from their
+ * adapter files, reads which are in use, and sets `services` on those protocols and `venueServices`
+ * on the pools of their venues. An address named by more than one protocol's adapter is dropped for all
+ * of them. Limit of the selector probe: a proxy whose fallback answers every call with data reads as a
+ * pool. Protocols beyond `top`, or without an adapter file, keep `services`
+ * undefined: not looked for, which the basis (`token-logs` or `none`) shows.
+ */
+async function attachServices(
+  kept: OnchainItem[],
+  options: NonNullable<OnchainDeps["services"]>,
+  log?: (line: string) => void,
+): Promise<void> {
+  const reader = options.reader();
+  const addressCache = new Map<string, string[]>();
+  for (const chain of CHAINS) {
+    const protocols = kept.filter((i): i is Extract<OnchainItem, { kind: "protocol" }> => i.kind === "protocol" && i.chainId === chain.id).slice(0, options.top);
+    const bySlug = new Map<string, string[]>();
+    const candidates = new Set<string>();
+    for (const p of protocols) {
+      const module = p.module ?? `${p.slug}/index.js`;
+      let all = addressCache.get(module);
+      if (!all) addressCache.set(module, (all = await adapterAddresses(module, options.fetchText)));
+      const own = all.filter((a) => a !== p.address);
+      bySlug.set(p.slug, own);
+      for (const a of own) candidates.add(a);
+    }
+    // An adapter is text anyone can propose: an address that two protocols both name is not counted
+    // for either (one could borrow the other's traffic), and a protocol keeps its busiest few.
+    const named = new Map<string, number>();
+    for (const own of bySlug.values()) for (const a of new Set(own)) named.set(a, (named.get(a) ?? 0) + 1);
+    const shared = new Set([...named].filter(([, n]) => n > 1).map(([a]) => a));
+    for (const a of shared) candidates.delete(a);
+    const started = Date.now();
+    const reading = await readServices(reader, chain.id, [...candidates]);
+    log?.(`onchain: chain ${chain.id}: ${candidates.size} adapter addresses, ${reading.services.size} service contracts in use, read in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    const venue = new Map<string, Service[]>();
+    for (const p of protocols) {
+      const own = (bySlug.get(p.slug) ?? [])
+        .filter((a) => !shared.has(a))
+        .flatMap((a) => reading.services.get(a) ?? [])
+        .sort((a, b) => b.txs - a.txs || b.logs - a.logs)
+        .slice(0, MAX_SERVICES);
+      p.services = own;
+      p.serviceWindow = { txBlocks: reading.txBlocks, toBlock: reading.toBlock };
+      venue.set(p.slug, own);
+    }
+    for (const item of kept) {
+      if (item.kind === "pool" && item.chainId === chain.id && venue.has(item.venue)) {
+        item.venueServices = venue.get(item.venue);
+        item.serviceWindow = { txBlocks: reading.txBlocks, toBlock: reading.toBlock };
+      }
+    }
+  }
 }
 
 export function onchainSource(deps: OnchainDeps): Source {
@@ -357,4 +465,13 @@ export function onchainSource(deps: OnchainDeps): Source {
   };
 }
 
-export const onchain = onchainSource({ reader: rpcReader, log: (line) => console.error(line) });
+const SERVICE_PROTOCOLS = Number(process.env.ONCHAIN_SERVICE_PROTOCOLS ?? 150);
+export const onchain = onchainSource({
+  reader: rpcReader,
+  log: (line) => console.error(line),
+  services: {
+    reader: () => serviceReader(rpcReader(), rpcUrl),
+    fetchText: (url) => getTextGuarded(url, [ADAPTER_HOST]),
+    top: SERVICE_PROTOCOLS,
+  },
+});

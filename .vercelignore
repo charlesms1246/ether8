@@ -6,6 +6,7 @@
 !/packages/names
 !/packages/ensip28
 !/packages/sdk
+!/packages/connector
 **/node_modules
 **/.next
 web/.vercel
