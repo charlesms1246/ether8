@@ -9,6 +9,7 @@ import { Unavailable, attempt, describe } from "./chain";
 import { readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
+import { readTerminal } from "./terminal";
 import { search } from "./search";
 import { readTitles } from "./titles";
 import { type Tree, discoverTree } from "./tree";
@@ -59,7 +60,15 @@ async function cachedAuction() {
   return readAuction(await tree());
 }
 
+async function cachedTerminal(intent: string) {
+  "use cache";
+  cacheLife("chain");
+  return readTerminal(await cachedAuction(), intent);
+}
+
 export const liveTitles = () => attempt(cachedTitles);
+/** Only an intent of the tree reaches this, so the cache is bounded by the tree. */
+export const liveTerminal = (intent: string) => attempt(() => cachedTerminal(intent));
 export const liveScores = () => attempt(cachedScores);
 export const liveProviders = () => attempt(cachedProviders);
 export const liveRoute = () => attempt(cachedRoute);
