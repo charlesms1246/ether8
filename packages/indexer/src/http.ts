@@ -78,7 +78,7 @@ for (const [net, prefix] of [
 ] as const) BLOCKED.addSubnet(net, prefix, "ipv4");
 for (const [net, prefix] of [
   ["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
-  ["64:ff9b::", 96], ["2002::", 16], ["2001::", 32],
+  ["64:ff9b::", 96], ["2002::", 16], ["2001::", 32], ["100::", 64], ["2001:db8::", 32],
 ] as const) {
   BLOCKED.addSubnet(net, prefix, "ipv6");
 }
