@@ -102,6 +102,8 @@ export const auction = parseAbi([
   "function exitBid(uint256 bidId)",
   "function exitPartiallyFilledBid(uint256 bidId, uint64 lastFullyFilledCheckpointBlock, uint64 outbidBlock)",
   "function claimTokens(uint256 bidId)",
+  "event BidExited(uint256 indexed bidId, address indexed owner, uint256 tokensFilled, uint256 currencyRefunded)",
+  "event TokensClaimed(uint256 indexed bidId, address indexed owner, uint256 tokensFilled)",
 ]);
 
 export const erc20 = parseAbi([

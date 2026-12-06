@@ -1,7 +1,7 @@
 // Bidding, exiting and claiming in the sponsored auction, prepared as calldata for the agent's own
 // wallet. A bid is checked against the eligibility hook first and refused with the reasons if the
 // hook would turn it away; an exit carries the hints the auction wants, found as the keeper finds them.
-import { type Address, type Hex, BaseError, RawContractError, decodeErrorResult, encodeAbiParameters, encodeFunctionData, getAddress, zeroAddress } from "viem";
+import { type Address, type Hex, BaseError, RawContractError, formatUnits, decodeErrorResult, encodeAbiParameters, encodeFunctionData, getAddress, zeroAddress } from "viem";
 import { z } from "zod";
 import * as abi from "./abi.ts";
 import { CHAIN_ID, type Ctx, type Done, type Refused, refuse } from "./ctx.ts";
@@ -111,6 +111,20 @@ async function previousTick(read: <T>(fn: string, args?: readonly unknown[]) => 
 
 // prepare_exit_and_claim
 
+const LOG_RANGE = 10_000n;
+
+/** The `TokensClaimed` event of a bid, from the block it was exited: the units it received. Null if it was never claimed. */
+async function claimEvent(ctx: Ctx, auction: Address, bidId: bigint, from: bigint, to: bigint): Promise<{ units: bigint; block: bigint; tx: Hex } | null> {
+  const event = abi.auction.find((e) => e.type === "event" && e.name === "TokensClaimed")!;
+  for (let start = from; start <= to; start += LOG_RANGE) {
+    const end = start + LOG_RANGE - 1n < to ? start + LOG_RANGE - 1n : to;
+    const found = await ctx.client.getLogs({ address: auction, event, args: { bidId }, fromBlock: start, toBlock: end });
+    const last = found.at(-1);
+    if (last) return { units: (last.args as { tokensFilled: bigint }).tokensFilled, block: last.blockNumber, tx: last.transactionHash };
+  }
+  return null;
+}
+
 export const exitSchema = z
   .object({
     intent: intentField,
@@ -132,7 +146,7 @@ export async function prepareExitAndClaim(ctx: Ctx, input: z.infer<typeof exitSc
   const epochs = input.saleEpoch ? [BigInt(input.saleEpoch)] : [current + 1n, current, current - 1n];
 
   for (const epoch of epochs) {
-    const [auction] = await ctx.client.readContract({ address: m.address, abi: abi.market, functionName: "sales", args: [key, epoch] });
+    const [auction, unitsToken] = await ctx.client.readContract({ address: m.address, abi: abi.market, functionName: "sales", args: [key, epoch] });
     if (auction === zeroAddress) continue;
     const read = <T,>(functionName: string, args: readonly unknown[] = []) => ctx.client.readContract({ address: auction, abi: abi.auction, functionName, args } as never) as Promise<T>;
     const [end, claim, count] = await Promise.all([read<bigint>("endBlock"), read<bigint>("claimBlock"), read<bigint>("nextBidId")]);
@@ -161,6 +175,14 @@ export async function prepareExitAndClaim(ctx: Ctx, input: z.infer<typeof exitSc
     }
     if (graduated) {
       if (bid.exitedBlock !== 0n && bid.tokensFilled === 0n) {
+        // claimTokens zeroes the bid's fill, so an empty struct is either a claim already made or no fill at all: the claim event says which
+        const claimed = await claimEvent(ctx, auction, bidId, bid.exitedBlock, block);
+        if (claimed) {
+          const dec = await ctx.client.readContract({ address: unitsToken, abi: abi.erc20, functionName: "decimals" }).catch(() => 6);
+          return refuse("already_claimed", `the units of this bid were claimed in block ${claimed.block}: ${formatUnits(claimed.units, Number(dec))} units went to ${bid.owner}`, {
+            bidId: bidId.toString(), owner: bid.owner, units: claimed.units.toString(), unitsFormatted: formatUnits(claimed.units, Number(dec)), claimBlock: claimed.block.toString(), claimTx: claimed.tx, saleEpoch: epoch.toString(),
+          });
+        }
         return refuse("nothing_to_claim", "the bid was exited and filled no units: its currency was refunded", { bidId: bidId.toString() });
       }
       steps.push(step(block >= claim ? "claim the units: they go to the bid's owner" : `claim the units, from block ${claim} (it is block ${block})`, auction, encodeFunctionData({ abi: abi.auction, functionName: "claimTokens", args: [bidId] }), { fromBlock: claim.toString() }));

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { consentHash } from "@ether8/ensip28";
 import {
+  type Address,
   type Hex,
   BaseError,
   RawContractError,
@@ -301,6 +302,43 @@ test("prepare_exit_and_claim: refused while the auction runs, for a bid that doe
   assert.equal((await run(c, "prepare_exit_and_claim", { ...exit, bidId: "-1" })).code, "bad_input");
   assert.equal((await run((await endedWorld({ exited: 1_101n, filled: 0n })).c, "prepare_exit_and_claim", exit)).code, "nothing_to_claim");
   assert.equal((await run((await endedWorld({ graduated: false, exited: 1_101n })).c, "prepare_exit_and_claim", exit)).code, "already_settled");
+});
+
+// Recorded from Sepolia, auction 0x729B5BEad68782576309858ad5E1E6c469eBD4bF (sale epoch 5988477), bid 0, which
+// the provider's operator exited in block 12281009 and claimed in 12281013 (tx 0xbe5c10fb…ff6d). The bid
+// struct then reads tokensFilled 0, as claimTokens zeroes it; the claim event keeps the 120 units (0x07270e00).
+const recorded = {
+  owner: "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b" as Address,
+  claimTx: "0xbe5c10fb7bcda0c63fdf0561361f61780866d00232ed14e3f308b5487a1bff6d" as Hex,
+  claimedUnits: 0x07270e00n,
+};
+
+test("prepare_exit_and_claim: a bid already claimed says so with the units from the claim event; zero fill is not the same thing", async () => {
+  const claimedWorld = async () => {
+    const s = await endedWorld({ exited: 1_101n, filled: 0n });
+    s.w.at(AUCTION, "bids", () => ({ startBlock: 960n, startCumulativeMps: 0, exitedBlock: 1_101n, maxPrice: FLOOR * 9n, owner: recorded.owner, amountQ96: 1_200_000n << 96n, tokensFilled: 0n }));
+    return s;
+  };
+  const withEvent = await claimedWorld();
+  withEvent.w.logs = (p) => p.fromBlock <= 1_110n && 1_110n <= p.toBlock && (p.args as { bidId: bigint }).bidId === 0n
+    ? [{ args: { bidId: 0n, owner: recorded.owner, tokensFilled: recorded.claimedUnits }, blockNumber: 1_110n, transactionHash: recorded.claimTx }]
+    : [];
+  const claimed = await run(withEvent.c, "prepare_exit_and_claim", exit);
+  assert.equal(claimed.code, "already_claimed");
+  assert.equal(claimed.units, "120000000");
+  assert.equal(claimed.unitsFormatted, "120");
+  assert.equal(claimed.owner, recorded.owner);
+  assert.equal(claimed.claimTx, recorded.claimTx);
+  assert.match(claimed.reason, /claimed in block 1110/);
+
+  // the same empty struct and no claim event: it filled nothing
+  const empty = await claimedWorld();
+  const none = await run(empty.c, "prepare_exit_and_claim", exit);
+  assert.equal(none.code, "nothing_to_claim");
+  assert.match(none.reason, /filled no units/);
+
+  // not yet exited: still claimable, with its steps
+  assert.equal((await run((await endedWorld()).c, "prepare_exit_and_claim", exit)).ready, true);
 });
 
 test("prepare_exit_and_claim: the auction is checkpointed first, then the bid exits with the hints and claims", async () => {
