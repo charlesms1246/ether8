@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The whole redeploy, in order. Load .env first.
+# The whole redeploy, in order. Load .env, then the secrets: set -a; . ./.env; . ~/.config/ether8/secrets.env; set +a.
 #
 # Usage: ENS_TREE_SALT=<new salt> ./redeploy.sh [--dry-run | --resume] <intent> <label:mnemonic-index:agent-id>...
 #
