@@ -262,6 +262,13 @@ thead th {
 tbody th {
   font-weight: 500;
 }
+/* WCAG 2.2 2.5.8: links in tables are small inline targets packed in rows; give each 24px. */
+th a,
+td a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+}
 td.below {
   color: var(--bad-fg);
   background: var(--bad-bg);
