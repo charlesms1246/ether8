@@ -148,48 +148,177 @@ main {
   flex: 1;
 }
 
+/* The board sits behind everything; the shell and pages sit on top of it. */
+.board {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.board canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.skip,
+.site-header,
+main,
+.site-footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Header: a centred pill (search · logo · auction) and the account on the right. */
+/* Above main, so the Sign in panel opens over the page. */
 .site-header {
-  display: flex;
-  flex-wrap: wrap;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s1) var(--s3);
+  gap: var(--s2);
   padding-top: var(--s2);
   padding-bottom: var(--s2);
 }
-.brand {
-  font-weight: 650;
-  font-size: 1.05rem;
-  letter-spacing: -0.01em;
-  color: var(--fg);
-  text-decoration: none;
-}
-.site-nav ul {
+.site-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--s1);
+  align-items: center;
+  padding: 0 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+}
+.pill-link {
+  display: inline-block;
+  min-width: 5.5rem;
+  min-height: 24px;
+  padding: 0.375rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: 999px;
+  transition: color var(--fade) ease;
+}
+.pill-link:hover,
+.pill-link[aria-current="page"] {
+  color: var(--fg);
+}
+.pill-link[aria-current="page"] {
+  font-weight: 600;
+}
+/* The logo is larger than the pill and overlaps it, as in the mock. */
+.logo-link {
+  display: block;
+  margin: -0.625rem 0;
+  border-radius: 999px;
+  color: var(--fg);
+  line-height: 0;
+}
+.logo-mark {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.header-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s1);
+}
+.pill-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  padding: 0 1.125rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--fade) ease;
+}
+.pill-button:hover {
+  border-color: var(--fg);
+}
+.pill-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.pill-button.quiet {
+  font-weight: 500;
+  border-color: var(--line);
+}
+.pill-button.wide {
+  min-width: min(22rem, 100%);
+}
+.dot-warn {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--sponsored-fg);
+}
+
+/* Sign in: a small panel under the button. */
+.signin {
+  position: relative;
+}
+.signin-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--s1));
+  z-index: 5;
+  width: 17rem;
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  animation: appear var(--fade) ease-out;
+}
+.signin-panel p {
+  margin: 0 0 var(--s1);
+}
+.signin-account {
+  font-size: 1rem;
+}
+.signin-note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.signin-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.site-nav a,
-.brand {
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.375rem;
-}
-.site-nav a {
-  color: var(--muted);
-  text-decoration: none;
-}
-.site-nav a:hover {
+.signin-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.625rem;
+  font: inherit;
   color: var(--fg);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
 }
-.site-nav a[aria-current="page"] {
-  color: var(--fg);
+.signin-item:hover {
   background: var(--surface);
+}
+.signin-item img {
+  border-radius: 4px;
+}
+.signin-error {
+  color: var(--bad-fg);
+  font-size: 0.875rem;
 }
 
 .site-footer {
@@ -228,34 +357,133 @@ main {
   max-width: 40rem;
 }
 
-/* Search: the wordmark, one input with a faint halo on focus, and the scope. */
+/* Search: the bar sits a little below the centre of the screen, the quick cards under it, and
+   Connect to agent at the bottom (the user's mock). */
+.search-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 10rem);
+}
 .search-hero {
-  padding-top: min(18vh, 9rem);
-  padding-bottom: var(--s4);
+  padding-top: max(var(--s6), 26vh);
+  padding-bottom: var(--s2);
   text-align: center;
 }
 .search-hero.has-answer {
   padding-top: var(--s4);
 }
-.wordmark {
-  font-size: 2.25rem;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  margin: 0 0 var(--s3);
-}
 .search-box {
   display: flex;
   align-items: center;
   gap: var(--s1);
-  padding: 0.375rem 0.375rem 0.375rem var(--s2);
+  padding: 0.375rem 0.375rem 0.375rem 1.25rem;
   border: 1px solid var(--line-strong);
-  border-radius: 0.75rem;
+  border-radius: 999px;
   background: var(--bg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 32px rgb(0 0 0 / 0.06);
   transition: box-shadow var(--fade) ease, border-color var(--fade) ease;
 }
 .search-box:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 6px var(--halo), 0 0 40px 4px var(--halo);
+}
+.chain-select {
+  min-height: 2.25rem;
+  max-width: 9.5rem;
+  padding: 0 2rem 0 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--fg);
+  background-color: var(--surface);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 1rem center, right 0.75rem center;
+  background-size: 0.25rem 0.25rem;
+  background-repeat: no-repeat;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  appearance: none;
+  cursor: pointer;
+}
+.chain-select:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.chain-select:focus-visible,
+.go:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Quick cards: three calm tiles; one without a live intent is greyed and says why. */
+.quick ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--s2);
+  list-style: none;
+  margin: var(--s1) 0 0;
+  padding: 0;
+}
+.quick-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 4.5rem;
+  padding: var(--s2) 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  text-decoration: none;
+  transition: border-color var(--fade) ease;
+}
+a.quick-card[href]:hover {
+  border-color: var(--accent);
+}
+.quick-word {
+  font-weight: 600;
+}
+.quick-name {
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.quick-card.is-off {
+  background: var(--surface);
+  cursor: not-allowed;
+}
+.quick-card.is-off .quick-word {
+  color: var(--muted);
+}
+.quick-why {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.quick-loading {
+  margin: var(--s2) 0 0;
+  text-align: center;
+  font-size: 0.875rem;
+}
+.connect-agent {
+  margin: auto 0 0;
+  padding-top: var(--s6);
+  text-align: center;
 }
 /* The box carries the focus halo; the input inside keeps a ring only for forced-colours users. */
 .search-box input {
@@ -361,6 +589,7 @@ main {
   color: var(--fg);
   text-decoration: none;
   overflow-wrap: anywhere;
+  background: var(--bg);
   transition: border-color var(--fade) ease;
 }
 .chip:hover {
@@ -482,6 +711,7 @@ main {
 /* The answer card. The name, in mono, is the one large thing on the page. */
 .answer {
   text-align: left;
+  background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   padding: var(--s3);
@@ -831,4 +1061,17 @@ pre.proof {
   display: inline-block;
   min-height: 24px;
   line-height: 24px;
+}
+
+/* Desktop first; narrower screens only reflow without overflow. */
+@media (max-width: 44rem) {
+  .site-header {
+    grid-template-columns: auto 1fr;
+  }
+  .site-header > span:first-child {
+    display: none;
+  }
+  .chain-select {
+    max-width: 6.5rem;
+  }
 }

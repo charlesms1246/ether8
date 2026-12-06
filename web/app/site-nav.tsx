@@ -2,27 +2,39 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Logo } from "./logo";
+import { SignIn } from "./wallet";
 
-const LINKS = [
-  ["/", "Search"],
-  ["/connect", "Connect"],
-  ["/auction", "Auction"],
-  ["/explore", "Explore"],
-] as const;
-
+/** The centred pill: search · logo · auction. The logo is the home link. */
 export function SiteNav() {
   const path = usePathname();
+  const current = (href: string) => (path === href ? "page" : undefined);
   return (
     <nav aria-label="Main" className="site-nav">
-      <ul>
-        {LINKS.map(([href, label]) => (
-          <li key={href}>
-            <Link href={href} aria-current={path === href ? "page" : undefined}>
-              {label}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <Link href="/" aria-current={current("/")} className="pill-link">
+        search
+      </Link>
+      <Link href="/" className="logo-link" aria-label="Ether8 home">
+        <Logo />
+      </Link>
+      <Link href="/auction" aria-current={current("/auction")} className="pill-link">
+        auction
+      </Link>
     </nav>
+  );
+}
+
+/** Top right: Sign in everywhere; Connect agent too, except on search, which has it at the bottom. */
+export function HeaderActions() {
+  const path = usePathname();
+  return (
+    <div className="header-actions">
+      {path !== "/" ? (
+        <Link href="/connect" className="pill-button quiet">
+          Connect agent
+        </Link>
+      ) : null}
+      <SignIn />
+    </div>
   );
 }
