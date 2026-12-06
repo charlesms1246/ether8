@@ -20,8 +20,10 @@ export const CONFIRMATIONS = 2n;
 const RESEND_MS = 60_000;
 const MAX_REMEMBERED = 10_000;
 // How long what was found about an order is reused, in milliseconds: an answer is the same each
-// time, and an id nobody routed here costs a search of 5,000 blocks.
-const REUSE_MS = { unknown: 60_000, early: 4_000, closed: 30_000, served: 20_000 } as const;
+// time, and an id nobody routed here costs a search of 5,000 blocks. An id is "unknown" also while
+// a node that is behind has not yet seen its events, and a buyer asks within seconds of buying, so
+// that is kept short: a long wait here once outlasted an order's whole delivery window.
+const REUSE_MS = { unknown: 5_000, early: 4_000, closed: 30_000, served: 20_000 } as const;
 
 export type Record = {
   buyer: Address;

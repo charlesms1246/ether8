@@ -87,7 +87,7 @@ if (command === "optin") {
   const deliveries = new Map<Address, (orderId: Hex) => Promise<Delivery>>(
     Object.keys(PROVIDERS).map((label) => {
       const account = provider(label);
-      return [account.address, delivery({ label, account, chainId: sepolia.id, hook, orders, quote })];
+      return [account.address, delivery({ label, account, chainId: sepolia.id, hook, orders, quote, reuse: 0 })];
     }),
   );
   const tick = watcher({
