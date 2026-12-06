@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 import { type Address, createPublicClient, erc20Abi, http, parseAbi, toHex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, paidCall, payer, topUp } from "./call.ts";
+import { type Funds, POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, funded, paidCall, payer, topUp } from "./call.ts";
 import { type Prober, type ScoreBook, runProber } from "./prober.ts";
 import { revertName } from "./keeper.ts";
 import { contractSender } from "./wallet.ts";
@@ -36,6 +36,8 @@ const FUND_BATCH = 20;
 // How long funding waits for the pool's transactions to be mined.
 const IDLE_CHECKS = 30;
 const IDLE_PAUSE_MS = 6_000;
+// A probe that finds its payer unfunded waits less: the round's window is closing.
+const PROBE_IDLE_CHECKS = 4;
 
 const env = (name: string): string => {
   const value = process.env[name];
@@ -80,37 +82,45 @@ function sender(accountIndex: number, addressIndex: number) {
   return { account, send: contractSender(client, transport, sepolia, account) };
 }
 
+let poolSend: ReturnType<typeof sender>["send"] | undefined;
+
+/** Transfers of `amount` USDC from the pool, each once nothing of the pool's is still on its way. */
+function poolFunds(amount: bigint, checks: number): Funds {
+  const { account: pool, send } = sender(POOL_ACCOUNT, 0);
+  poolSend ??= send;
+  const usdc = env("USDC_SEPOLIA") as Address;
+  return {
+    async idle() {
+      for (let i = 0; i < checks; i++) {
+        const [mined, pending] = await Promise.all(
+          (["latest", "pending"] as const).map((blockTag) =>
+            client.getTransactionCount({ address: pool.address, blockTag }),
+          ),
+        );
+        if (pending <= mined) return;
+        await delay(IDLE_PAUSE_MS);
+      }
+      throw new Error("the pool still has transactions on their way");
+    },
+    balance: (of) => client.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [of] }),
+    transfer: (to) => poolSend!({ address: usdc, abi: erc20Abi, functionName: "transfer", args: [to, amount] }),
+  };
+}
+
 if (command === "register") {
   const { account, send } = sender(PROBER_ACCOUNT, slot);
   const address = env("SCOREBOOK_ADDRESS") as Address;
   const hash = await send({ address, abi, functionName: "registerProber", value: BigInt(option("bond")) });
   console.log(`registered ${account.address} in ${hash}`);
 } else if (command === "fund") {
-  const { account: pool, send } = sender(POOL_ACCOUNT, 0);
+  const { account: pool } = sender(POOL_ACCOUNT, 0);
   const address = env("SCOREBOOK_ADDRESS") as Address;
   const amount = BigInt(option("amount"));
   // The next epoch starts probing before this one ends: fund from the one after it.
   const next = (await client.readContract({ address, abi, functionName: "currentEpoch" })) + 2n;
   const targets = fundingPlan(mnemonic, slot, next, Number(values.epochs), Number(option("payers")), amount, randomInt);
   console.log(`pool ${pool.address}: ${amount} to each of ${targets.length} payers from epoch ${next}`);
-  const usdc = env("USDC_SEPOLIA") as Address;
-  const idle = async () => {
-    for (let i = 0; i < IDLE_CHECKS; i++) {
-      const [mined, pending] = await Promise.all(
-        (["latest", "pending"] as const).map((blockTag) =>
-          client.getTransactionCount({ address: pool.address, blockTag }),
-        ),
-      );
-      if (pending <= mined) return;
-      await delay(IDLE_PAUSE_MS);
-    }
-    throw new Error("the pool still has transactions on their way");
-  };
-  const funds = {
-    idle,
-    balance: (of: Address) => client.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [of] }),
-    transfer: (to: Address) => send({ address: usdc, abi: erc20Abi, functionName: "transfer", args: [to, amount] }),
-  };
+  const funds = poolFunds(amount, IDLE_CHECKS);
   const result = await topUp(targets, amount, funds, FUND_BATCH);
   console.log(`${result.sent} transfers sent, ${result.unfunded.length} payers left unfunded`);
   if (result.unfunded.length > 0) throw result.error;
@@ -177,10 +187,9 @@ async function run() {
     probe: async (endpoint, epoch, index) => {
       const from = payer(mnemonic, slot, epoch, index);
       // A payer that cannot pay would make the provider look unavailable: do not use it.
-      const balance = await client
-        .readContract({ address: limits.asset, abi: erc20Abi, functionName: "balanceOf", args: [from.address] })
-        .catch(() => 0n);
-      if (balance < limits.maxPrice) return null;
+      if ((await funded(from.address, limits.maxPrice, poolFunds(limits.maxPrice, PROBE_IDLE_CHECKS))) < limits.maxPrice) {
+        return null;
+      }
       return paidCall(endpoint, requests[randomInt(requests.length)], from, limits);
     },
     shape,
