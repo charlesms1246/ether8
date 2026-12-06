@@ -320,8 +320,8 @@ test("prepare_exit_and_claim: a bid already claimed says so with the units from 
     return s;
   };
   const withEvent = await claimedWorld();
-  withEvent.w.logs = (p) => p.fromBlock <= 1_110n && 1_110n <= p.toBlock && (p.args as { bidId: bigint }).bidId === 0n
-    ? [{ args: { bidId: 0n, owner: recorded.owner, tokensFilled: recorded.claimedUnits }, blockNumber: 1_110n, transactionHash: recorded.claimTx }]
+  withEvent.w.logs = (p) => p.fromBlock <= 1_250n && 1_250n <= p.toBlock && (p.args as { bidId: bigint }).bidId === 0n
+    ? [{ args: { bidId: 0n, owner: recorded.owner, tokensFilled: recorded.claimedUnits }, blockNumber: 1_250n, transactionHash: recorded.claimTx }]
     : [];
   const claimed = await run(withEvent.c, "prepare_exit_and_claim", exit);
   assert.equal(claimed.code, "already_claimed");
@@ -329,13 +329,19 @@ test("prepare_exit_and_claim: a bid already claimed says so with the units from 
   assert.equal(claimed.unitsFormatted, "120");
   assert.equal(claimed.owner, recorded.owner);
   assert.equal(claimed.claimTx, recorded.claimTx);
-  assert.match(claimed.reason, /claimed in block 1110/);
+  assert.match(claimed.reason, /claimed in block 1250/);
 
   // the same empty struct and no claim event: it filled nothing
   const empty = await claimedWorld();
   const none = await run(empty.c, "prepare_exit_and_claim", exit);
   assert.equal(none.code, "nothing_to_claim");
   assert.match(none.reason, /filled no units/);
+
+  // an exit so long ago that the search stops: neither answer is claimed
+  const old = await claimedWorld();
+  old.w.block = 1_000_000_000n;
+  const lost = await run(old.c, "prepare_exit_and_claim", exit);
+  assert.equal(lost.code, "claim_unknown");
 
   // not yet exited: still claimable, with its steps
   assert.equal((await run((await endedWorld()).c, "prepare_exit_and_claim", exit)).ready, true);

@@ -112,11 +112,16 @@ async function previousTick(read: <T>(fn: string, args?: readonly unknown[]) => 
 // prepare_exit_and_claim
 
 const LOG_RANGE = 10_000n;
+/** At most 50 ranges (500,000 blocks, about 70 days) are read for one answer. */
+const MAX_RANGES = 50;
 
-/** The `TokensClaimed` event of a bid, from the block it was exited: the units it received. Null if it was never claimed. */
-async function claimEvent(ctx: Ctx, auction: Address, bidId: bigint, from: bigint, to: bigint): Promise<{ units: bigint; block: bigint; tx: Hex } | null> {
+/** The `TokensClaimed` event of a bid, searched from the first block a claim can be in: the units it received.
+ *  Null if there is none up to `to`; "capped" if the search stopped before reaching `to`. */
+async function claimEvent(ctx: Ctx, auction: Address, bidId: bigint, from: bigint, to: bigint): Promise<{ units: bigint; block: bigint; tx: Hex } | null | "capped"> {
   const event = abi.auction.find((e) => e.type === "event" && e.name === "TokensClaimed")!;
+  let ranges = 0;
   for (let start = from; start <= to; start += LOG_RANGE) {
+    if (++ranges > MAX_RANGES) return "capped";
     const end = start + LOG_RANGE - 1n < to ? start + LOG_RANGE - 1n : to;
     const found = await ctx.client.getLogs({ address: auction, event, args: { bidId }, fromBlock: start, toBlock: end });
     const last = found.at(-1);
@@ -176,7 +181,11 @@ export async function prepareExitAndClaim(ctx: Ctx, input: z.infer<typeof exitSc
     if (graduated) {
       if (bid.exitedBlock !== 0n && bid.tokensFilled === 0n) {
         // claimTokens zeroes the bid's fill, so an empty struct is either a claim already made or no fill at all: the claim event says which
-        const claimed = await claimEvent(ctx, auction, bidId, bid.exitedBlock, block);
+        // a claim is never before the claim block, nor before the exit
+        const claimed = await claimEvent(ctx, auction, bidId, bid.exitedBlock > claim ? bid.exitedBlock : claim, block);
+        if (claimed === "capped") {
+          return refuse("claim_unknown", "the bid was exited and its fill reads zero: that is a claim already made or no fill, and the claim event is too far back to search here", { bidId: bidId.toString(), exitedBlock: bid.exitedBlock.toString() });
+        }
         if (claimed) {
           const dec = await ctx.client.readContract({ address: unitsToken, abi: abi.erc20, functionName: "decimals" }).catch(() => 6);
           return refuse("already_claimed", `the units of this bid were claimed in block ${claimed.block}: ${formatUnits(claimed.units, Number(dec))} units went to ${bid.owner}`, {
