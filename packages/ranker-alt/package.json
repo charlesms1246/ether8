@@ -1,0 +1,20 @@
+{
+  "name": "@ether8/ranker-alt",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "rank": "node --dns-result-order=ipv4first src/cli.ts"
+  },
+  "dependencies": {
+    "viem": "^2.48.11"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

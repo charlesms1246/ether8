@@ -1,0 +1,908 @@
+{
+ "ranker": "0x3701373b1Dd4165d9F0A4dad7ffe0A46f254d193",
+ "scoreBook": "0x175f35e75eBb0C296C0a59fe5C43ed6cc5349606",
+ "providerBook": "0xeE0c5d74Cd9Af8Daa48af602518A24B780eeb750",
+ "floor": 5000,
+ "sharpness": "2n",
+ "from": "12279646n",
+ "to": "12282454n",
+ "published": [
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988535n",
+   "providers": [
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b"
+   ],
+   "weights": [
+    5101,
+    4899
+   ],
+   "block": "12282297n",
+   "logIndex": 320
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988536n",
+   "providers": [
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412"
+   ],
+   "weights": [
+    5181,
+    4819
+   ],
+   "block": "12282321n",
+   "logIndex": 164
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988537n",
+   "providers": [
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b"
+   ],
+   "weights": [
+    5163,
+    4837
+   ],
+   "block": "12282339n",
+   "logIndex": 128
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988538n",
+   "providers": [
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412"
+   ],
+   "weights": [
+    5047,
+    4953
+   ],
+   "block": "12282364n",
+   "logIndex": 209
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988539n",
+   "providers": [
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412"
+   ],
+   "weights": [
+    5045,
+    4955
+   ],
+   "block": "12282387n",
+   "logIndex": 311
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988540n",
+   "providers": [
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412"
+   ],
+   "weights": [
+    5052,
+    4948
+   ],
+   "block": "12282407n",
+   "logIndex": 239
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988541n",
+   "providers": [
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b"
+   ],
+   "weights": [
+    5007,
+    4993
+   ],
+   "block": "12282431n",
+   "logIndex": 170
+  },
+  {
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d",
+   "epoch": "5988542n",
+   "providers": [
+    "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+    "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b"
+   ],
+   "weights": [
+    5055,
+    4945
+   ],
+   "block": "12282453n",
+   "logIndex": 293
+  }
+ ],
+ "membership": [
+  {
+   "block": "12279699n",
+   "logIndex": 122,
+   "kind": "claimed",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b"
+  },
+  {
+   "block": "12279700n",
+   "logIndex": 173,
+   "kind": "joined",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d"
+  },
+  {
+   "block": "12279722n",
+   "logIndex": 294,
+   "kind": "claimed",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412"
+  },
+  {
+   "block": "12279723n",
+   "logIndex": 109,
+   "kind": "joined",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "intent": "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d"
+  }
+ ],
+ "scored": [
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7155,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7301,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7150,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 6896,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7127,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7363,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7181,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7114,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7165,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7102,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7160,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7087,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7155,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7165,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "score": 7155,
+   "reveals": 5
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "score": 7233,
+   "reveals": 5
+  }
+ ],
+ "revealed": [
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 673,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 713,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 795,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 890,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 903,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 652,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 739,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 796,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 793,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988534n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 879,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 926,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 776,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 883,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 812,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 809,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 896,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 900,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 797,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 904,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988535n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 741,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 716,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 795,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 681,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 742,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 896,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 872,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 806,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 918,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 692,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988536n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 809,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 768,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 772,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 879,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 793,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 785,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 787,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 872,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 811,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 915,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988537n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 781,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 913,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 770,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 781,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 763,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 937,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 783,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 916,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 816,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 794,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988538n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 791,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 793,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 918,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 818,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 781,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 822,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 793,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 919,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 790,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 791,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988539n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 851,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 791,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 864,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xA68CAF83F81E2EdAc084e2E2935FbA606438ABFf",
+   "latencyP50": 820,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 858,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 771,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 910,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 781,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 795,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 727,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988540n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 787,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 758,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 765,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x7109B039269f3d47508ee61A83c5925f1b307dc4",
+   "latencyP50": 810,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0xD3A03a805c85D519b15328B96193D42716dE3ecA",
+   "latencyP50": 778,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 717,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x9cF268486fC9B9211Ba7a1ab091EF0f4c87a3E15",
+   "latencyP50": 776,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x03660BcB00bF03D83F2996a580b75ad624130232",
+   "latencyP50": 700,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66F754Db3C1Cb5A9354f7a4ccFd15AA9BE789412",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 784,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x3d605C8b115f1375f6BE3183eC59BA714C706804",
+   "latencyP50": 801,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  },
+  {
+   "epoch": "5988541n",
+   "provider": "0x66AB601416C1160B4f2e2798514Fcb62AcC6F04b",
+   "prober": "0x6900125BbeFCBE77D93Fb66B80072961ba0E9549",
+   "latencyP50": 795,
+   "availabilityBps": 10000,
+   "schemaOk": true
+  }
+ ],
+ "clusters": {
+  "0x66f754db3c1cb5a9354f7a4ccfd15aa9be789412": "2n",
+  "0x66ab601416c1160b4f2e2798514fcb62acc6f04b": "1n"
+ },
+ "intents": {
+  "0xd00ef9b06175d1e396426cd320ea809fe974a3b25766e883c5274439279c1f9d": "swap-eth-usd",
+  "0x980b85dd081d8fb99d7db80ab782538cdf7124fb846dcd8faa3c4fd83f582f5a": "featured.swap-eth-usd"
+ },
+ "roots": [
+  {
+   "epoch": "5988419n",
+   "root": "0x14673ccc912ca2d01774c0a7cb663d0fb09e31afcb9cc587e3738446693adc54",
+   "count": "1937n",
+   "uri": "https://ether8-gateway-399136014732.asia-south1.run.app/index/root.json",
+   "block": "12279737n"
+  }
+ ]
+}
