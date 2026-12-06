@@ -1509,3 +1509,45 @@ table.dense td {
   margin: 0.25rem 0 0;
   padding-left: 1rem;
 }
+
+/* Provider console: the standard page sections, a sparkline and the records check list. */
+.console-kind {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin: 0 0 0.25rem;
+}
+.console-head h1 {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.spark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.spark svg {
+  display: block;
+  overflow: visible;
+}
+.spark-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.spark-dot {
+  fill: var(--accent);
+}
+.spark-floor {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.records-checks .check-why {
+  overflow-wrap: anywhere;
+}
+.signal-list li {
+  padding: var(--s1) 0;
+  border-bottom: 1px solid var(--line);
+}
