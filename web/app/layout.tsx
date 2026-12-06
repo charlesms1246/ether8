@@ -32,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </h1>
           <p className="tagline">Search as ENS resolution. Every value on this site is read live from Ethereum Sepolia.</p>
         </header>
-        <main id="main">{children}</main>
+        <main id="main" tabIndex={-1}>{children}</main>
         <footer className="site-footer">
           <p>
             Read-only. Nothing here signs or sends a transaction. Data that cannot be read is shown as unavailable, never filled in.
