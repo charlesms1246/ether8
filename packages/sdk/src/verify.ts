@@ -8,7 +8,7 @@
 //      registries (the coverage part is checked first, before any chain read).
 // Before them all, validity: the answer that routed to it is still within `validUntil`, by the chain's
 // time. A provider that fails any check is refused.
-import { type AccountChain, type Verdict, decodeProof, verifyAll } from "@ether8/ensip28";
+import { type AccountChain, MAX_ACCOUNTS, type Verdict, decodeProof, verifyAll } from "@ether8/ensip28";
 import { rpcAccountChain } from "@ether8/ensip28/chain";
 import {
   type Address,
@@ -197,6 +197,10 @@ export async function verifyProvider(
 
   // 3. accounts
   const listed = read<Hex>(2, "data") ?? "0x";
+  // The provider writes this list and each account costs a call: too long a one is refused unread.
+  if ((listed.length - 2) / 64 > MAX_ACCOUNTS) {
+    return reject(provider, "accounts", `more than ${MAX_ACCOUNTS} accounts are listed under ENSIP-28`);
+  }
   const accounts: Address[] = [];
   for (let i = 2; i + 64 <= listed.length; i += 64) accounts.push(`0x${listed.slice(i + 24, i + 64)}` as Address);
   if (!accounts.some((a) => isAddressEqual(a, provider))) {

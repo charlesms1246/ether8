@@ -12,6 +12,8 @@ import {
 } from "viem";
 
 export const TWO_YEARS = 730n * 86400n;
+/** The most accounts a name may list: the cap `ProviderBook.claim` applies, so that a reader never checks more. */
+export const MAX_ACCOUNTS = 8;
 export const ERC1271_MAGIC = "0x1626ba7e";
 
 export const DOMAIN = { name: "ENS Name Owned Accounts", version: "1" } as const;
@@ -111,11 +113,16 @@ export async function verifyAccount(
     : reject("signature_mismatch");
 }
 
-/** Verifies every listed account in listing order; one failure never affects another. */
+/**
+ * Verifies every listed account in listing order; one failure never affects another. A list longer
+ * than `MAX_ACCOUNTS` is refused whole, before any chain call: the name's owner writes the list, and
+ * each account costs the reader a call.
+ */
 export function verifyAll(
   chain: AccountChain,
   ctx: Context,
   listing: readonly { account: Address; record: Hex }[],
 ): Promise<Verdict[]> {
+  if (listing.length > MAX_ACCOUNTS) return Promise.reject(new RangeError(`${listing.length} accounts listed, at most ${MAX_ACCOUNTS}`));
   return Promise.all(listing.map((l) => verifyAccount(chain, ctx, l.account, l.record)));
 }
