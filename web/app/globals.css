@@ -215,9 +215,32 @@ main,
   color: var(--fg);
   line-height: 0;
 }
+/* The ghost, masked out of a disc in the text colour, so it follows the theme. */
 .logo-mark {
+  display: grid;
+  place-items: center;
   width: 2.75rem;
   height: 2.75rem;
+  border-radius: 999px;
+  background: currentColor;
+}
+.logo-mark::before {
+  content: "";
+  width: 1.25rem;
+  height: 1.59rem;
+  background: var(--bg);
+  mask: url("/brand/ether8_icon.svg") center / contain no-repeat;
+}
+/* The brand loop sits left of the account buttons, as tall as they are. */
+.brand-loop {
+  display: block;
+  line-height: 0;
+  margin-right: var(--s2);
+}
+.brand-loop img {
+  display: block;
+  height: 2.5rem;
+  width: auto;
 }
 .header-actions {
   display: flex;

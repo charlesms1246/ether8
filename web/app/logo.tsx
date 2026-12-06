@@ -1,12 +1,21 @@
-// The round logo in the middle of the nav. A placeholder monogram until the brand mark arrives:
-// replace this one component (an <svg> or an <img>) and nothing else needs to change.
+// The round logo in the middle of the nav: the Ether8 ghost (public/brand/ether8_icon.svg), drawn
+// as a mask so it takes the theme's colours. Decorative; the link around it carries the name.
 export function Logo() {
+  return <span aria-hidden="true" className="logo-mark" />;
+}
+
+/**
+ * The looping brand animation in the header's empty top-right space (search and auction): light
+ * or dark by colour scheme, and the static wordmark when reduced motion is asked for. Decorative,
+ * since the nav already names the site.
+ */
+export function BrandLoop() {
   return (
-    <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" focusable="false" className="logo-mark">
-      <circle cx="20" cy="20" r="20" fill="currentColor" />
-      <text x="20" y="25.5" textAnchor="middle" fontSize="15" fontWeight="650" letterSpacing="-0.5" fill="var(--bg)" fontFamily="var(--font-ui)">
-        E8
-      </text>
-    </svg>
+    <picture className="brand-loop">
+      <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcSet="/brand/ether8-wordmark-dark.svg" />
+      <source media="(prefers-reduced-motion: reduce)" srcSet="/brand/ether8-wordmark-light.svg" />
+      <source media="(prefers-color-scheme: dark)" srcSet="/brand/ether8-loop-dark.svg" />
+      <img src="/brand/ether8-loop-light.svg" alt="" aria-hidden="true" height={40} />
+    </picture>
   );
 }

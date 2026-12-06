@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Logo } from "./logo";
+import { BrandLoop, Logo } from "./logo";
 import { SignIn } from "./wallet";
 
 /** The centred pill: search · logo · auction. The logo is the home link. */
@@ -24,11 +24,15 @@ export function SiteNav() {
   );
 }
 
-/** Top right: Sign in everywhere; Connect agent too, except on search, which has it at the bottom. */
+/**
+ * Top right: Sign in everywhere; Connect agent too, except on search, which has it at the bottom.
+ * The brand loop fills the empty space beside them on search and auction.
+ */
 export function HeaderActions() {
   const path = usePathname();
   return (
     <div className="header-actions">
+      {path === "/" || path === "/auction" ? <BrandLoop /> : null}
       {path !== "/" ? (
         <Link href="/connect" className="pill-button quiet">
           Connect agent
