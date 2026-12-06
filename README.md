@@ -253,6 +253,8 @@ cd ../.. && ./scripts/conformance.sh
 
 Ether8's difference in one line: the ENS name is the query, the answer is computed on chain from probes or an auction, and the purchase settles in a v4 hook. Registries and catalogues are inputs to it, not competitors.
 
+The ETHGlobal showcase pages were not readable by our tools (bot protection), so the descriptions of those entries are category-level summaries from search results, not checked against each project's page. The TraceRank paper, the ENS blog post and the vendor docs were read directly.
+
 | Project | What it does | How Ether8 differs |
 |---|---|---|
 | [Skillname](https://ethglobal.com/showcase/skillname-32dra), [Scout](https://ethglobal.com/showcase/scoutxyz-rwueo), [Assay](https://ethglobal.com/showcase/assay-26egq) | Agent and skill discovery or evaluation, with ENS names for agents or skills | Ether8 names the question, not the agent. The answer changes each epoch with probe scores |
