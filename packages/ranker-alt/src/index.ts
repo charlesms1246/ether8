@@ -14,7 +14,9 @@
 //         one per prober and provider and epoch, opened from a commit made earlier in the epoch;
 //       event Scored(uint64 indexed epoch, address indexed provider, uint16 score, uint256 reveals)
 //         the median of the reveals, written when `close(epoch)` runs: availabilityBps *
-//         LATENCY_REF / (LATENCY_REF + median latency), or 0 if most probers saw a malformed answer;
+//         LATENCY_REF / (LATENCY_REF + median latency), or 0 if most probers saw a malformed answer.
+//         It is not written, and the provider is unscored for that epoch, when fewer than
+//         MIN_REVEALS probers revealed or no majority of the reveals agree with the median;
 //       FLOOR(): the lowest score a provider is ranked with.
 //  2. Who is ranked: ProviderBook, replayed in order.
 //       Joined(provider, intent hash) appends the provider to the intent's members, unless it is
@@ -48,6 +50,11 @@
 //
 // What is different here: `latencyFirst` ranks the same members on the same probes by median
 // latency alone, among those with median availability of at least 90% and a well-formed answer.
+// It takes the median of every `Revealed` report of the epoch. ScoreBook first sets aside the
+// reports that stray from the median (and slashes their probers), and writes no score at all
+// without a majority, so the two can disagree about a provider whose probes were split. Whether
+// one ranking predicts anything better than the other is not shown here: on the live tree their
+// tops agree in every epoch.
 export { type Comparison, type Options, compare } from "./compare.ts";
 export {
   type Contracts,
