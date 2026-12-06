@@ -3,7 +3,7 @@
 import { parseArgs } from "node:util";
 import { type Address, createPublicClient, http } from "viem";
 import { sepolia } from "viem/chains";
-import { readEvents } from "./read.ts";
+import { readEvents, settledHead } from "./read.ts";
 import { replay } from "./replay.ts";
 
 const env = (name: string): string => {
@@ -16,7 +16,7 @@ const { values } = parseArgs({ options: { from: { type: "string" }, to: { type: 
 if (!values.from) throw new Error("--from is required: the hook's deployment block");
 
 const client = createPublicClient({ chain: sepolia, transport: http(env("SEPOLIA_RPC_URL")), ccipRead: false });
-const to = values.to ? BigInt(values.to) : await client.getBlockNumber();
+const to = values.to ? BigInt(values.to) : await settledHead(client);
 const contracts = { hook: env("ROUTE_HOOK") as Address, ranker: env("ORGANIC_RANKER_ADDRESS") as Address };
 const result = replay(await readEvents(client, contracts, BigInt(values.from), to));
 
