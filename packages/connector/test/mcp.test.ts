@@ -84,7 +84,7 @@ test("no session is opened, and only POST is taken", async () => {
 test("a client is limited per minute by the address the proxy names, and others are not", async () => {
   const c = connector(world(), { resolve: async () => answer }, { perMinute: 3 });
   const post = (ip: string) =>
-    c.handler(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": `${ip}, 10.0.0.1` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
+    c.handler(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": `10.0.0.1, ${ip}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
   const first = [await post("198.51.100.1"), await post("198.51.100.1"), await post("198.51.100.1")];
   assert.ok(first.every((r) => r.status !== 429));
   const limited = await post("198.51.100.1");
@@ -117,4 +117,21 @@ test("an answer larger than the bound is refused, not cut", async () => {
   assert.equal((r.structuredContent as any).code, "too_large");
   assert.ok(JSON.stringify(r.structuredContent).length < 1_000);
   void a;
+});
+
+test("a spoofed first X-Forwarded-For entry does not buy a fresh limit", async () => {
+  const c = connector(world(), { resolve: async () => answer }, { perMinute: 2 });
+  const post = (spoof: string) =>
+    c.handler(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": `${spoof}, 198.51.100.9` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
+  await post("1.1.1.1");
+  await post("2.2.2.2");
+  assert.equal((await post("3.3.3.3")).status, 429);
+});
+
+test("a body over the bound is refused by its bytes, with no Content-Length", async () => {
+  const c = connector(world(), { resolve: async () => answer });
+  const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
+  const body = new ReadableStream({ start(ctl) { for (let i = 0; i < 5; i++) ctl.enqueue(chunk); ctl.close(); } });
+  const res = await c.handler(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body, duplex: "half" } as RequestInit));
+  assert.equal(res.status, 413);
 });

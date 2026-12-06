@@ -23,8 +23,10 @@ export type Config = {
   perMinute?: number;
   /** Seconds a read is kept. Default 10. */
   cacheSeconds?: number;
-  /** The header that names the client behind the proxy. Default `x-forwarded-for` (its first entry). */
+  /** The header that names the client behind the proxy. Default `x-forwarded-for` (its entry `trustedHops` from the right). */
   ipHeader?: string;
+  /** Proxies that append to `x-forwarded-for` before this server; the client is that far from the right end. Default 1. */
+  trustedHops?: number;
 };
 
 const need = (env: Record<string, string | undefined>, name: string): string => {
@@ -47,5 +49,6 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     perMinute: optional("CONNECTOR_PER_MINUTE") ? Number(env.CONNECTOR_PER_MINUTE) : undefined,
     cacheSeconds: optional("CONNECTOR_CACHE_SECONDS") ? Number(env.CONNECTOR_CACHE_SECONDS) : undefined,
     ipHeader: optional("CONNECTOR_IP_HEADER"),
+    trustedHops: optional("CONNECTOR_TRUSTED_HOPS") ? Number(env.CONNECTOR_TRUSTED_HOPS) : undefined,
   };
 }

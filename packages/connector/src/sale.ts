@@ -8,7 +8,6 @@ import {
   type Address,
   type Hex,
   BaseError,
-  RawContractError,
   decodeAbiParameters,
   decodeErrorResult,
   encodeAbiParameters,
@@ -153,8 +152,9 @@ export type Check = { check: string; ok: boolean; reason: string };
 
 const revertName = (error: unknown): { name: string; args: readonly unknown[] } | null => {
   if (!(error instanceof BaseError)) return null;
-  const raw = error.walk((e) => e instanceof RawContractError) as RawContractError | null;
-  const data = typeof raw?.data === "string" ? raw.data : (raw?.data as { data?: Hex } | undefined)?.data;
+  const hex = (v: unknown): Hex | undefined => (typeof v === "string" && /^0x[0-9a-fA-F]{8,}$/.test(v) ? (v as Hex) : undefined);
+  const holder = error.walk((e) => hex((e as { data?: unknown }).data) !== undefined || hex((e as { data?: { data?: unknown } }).data?.data) !== undefined) as { data?: unknown } | null;
+  const data = hex(holder?.data) ?? hex((holder?.data as { data?: unknown } | undefined)?.data);
   if (!data) return null;
   try {
     const decoded = decodeErrorResult({ abi: abi.eligibility, data });
@@ -271,7 +271,11 @@ export async function eligibilityOf(ctx: Ctx, d: Discovered, m: Market, input: {
       add("hook_dry_run", false, r ? `the eligibility hook reverts with ${r.name}(${r.args.map(String).join(", ")})` : "the dry run failed without a reason the hook gives");
     }
   }
-  return { eligible: checks.every((c) => c.ok), checks, sale, rules, label, amount };
+  // the hook decides the account list and consent: its scan covers every listed account, the checks above
+  // read only the first 8 words; every other rule must pass as well
+  const hook = checks.find((c) => c.check === "hook_dry_run");
+  const others = checks.filter((c) => !hook || !["account_listed", "consent", "hook_dry_run"].includes(c.check));
+  return { eligible: others.every((c) => c.ok) && (hook ? hook.ok : true), checks, sale, rules, label, amount };
 }
 
 export async function checkEligibility(ctx: Ctx, input: z.infer<typeof eligibilitySchema>): Promise<Done<Record<string, unknown>> | Refused> {

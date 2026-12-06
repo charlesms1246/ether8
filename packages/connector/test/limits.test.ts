@@ -53,9 +53,10 @@ test("the cache holds at most its capacity, the oldest going first", async () =>
   assert.equal(reads, 4, "a had been dropped");
 });
 
-test("the client is the first address the proxy names; with none, one shared bucket", () => {
+test("the client is the address the nearest proxy saw, not what the caller wrote first; with none, one shared bucket", () => {
   const req = (headers: Record<string, string>) => new Request("https://x.test/mcp", { headers });
-  assert.equal(clientIp(req({ "x-forwarded-for": "203.0.113.9, 10.0.0.2" })), "203.0.113.9");
+  assert.equal(clientIp(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" })), "203.0.113.9");
+  assert.equal(clientIp(req({ "x-forwarded-for": "203.0.113.9, 10.0.0.2" }), "x-forwarded-for", 2), "203.0.113.9");
   assert.equal(clientIp(req({ "x-real-ip": "198.51.100.4" })), "198.51.100.4");
   assert.equal(clientIp(req({ "x-vercel-ip": "1.2.3.4" }), "x-vercel-ip"), "1.2.3.4");
   assert.equal(clientIp(req({})), "unknown");

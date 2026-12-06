@@ -21,8 +21,8 @@ createServer(async (req, res) => {
     // @ts-expect-error: required by Node's fetch for a streamed body
     duplex: "half",
   });
-  // behind no proxy the client is the socket's address
-  if (!request.headers.has("x-forwarded-for") && req.socket.remoteAddress) request.headers.set("x-forwarded-for", req.socket.remoteAddress);
+  // with no proxy in front (CONNECTOR_TRUSTED_HOPS unset) the client is the socket's address, whatever it sent
+  if (!process.env.CONNECTOR_TRUSTED_HOPS && req.socket.remoteAddress) request.headers.set("x-forwarded-for", req.socket.remoteAddress);
   const response = await connector.handler(request).catch(() => new Response('{"error":"internal"}', { status: 500 }));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));

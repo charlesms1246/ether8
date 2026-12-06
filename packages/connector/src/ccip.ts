@@ -4,6 +4,7 @@
 // cannot be turned into a proxy for any other address.
 import { type Address, type Hex, type PublicClient, isHex } from "viem";
 import { searchResolver } from "./abi.ts";
+import { boundedText } from "./bounded.ts";
 
 const MAX_RESPONSE = 64 * 1024;
 const TIMEOUT_MS = 8_000;
@@ -44,8 +45,8 @@ export function ccipRequest(allowed: () => Promise<Set<string>>, get: typeof fet
           redirect: "error",
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        const text = await res.text();
-        if (text.length > MAX_RESPONSE) throw new Error("the gateway's answer is too large");
+        const text = await boundedText(res, MAX_RESPONSE);
+        if (text === null) throw new Error("the gateway's answer is too large");
         if (!res.ok) {
           // a 4xx is the gateway's answer: another URL would not change it
           if (res.status >= 400 && res.status < 500) throw new Error(`the gateway refused: HTTP ${res.status}`);

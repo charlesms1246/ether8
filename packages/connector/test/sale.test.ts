@@ -173,8 +173,13 @@ test("check_eligibility: each rule, failing alone, is named with its reason", as
   await failing("live_provider", () => {}, { owner: false });
   await failing("probation", (w) => w.at(PROVIDERS, "providerOf", [2, 9n, 0n]));
   await failing("score_floor", (w) => w.at(SCORES, "eligible", false));
-  await failing("account_listed", () => {}, { listed: false });
-  await failing("consent", () => {}, { consent: false });
+  // these two are judged by the hook itself, which scans every listed account: it must refuse too
+  const refuses = (w: any) => { w.call = () => { throw revert(encodeErrorResult({ abi: abi.eligibility, errorName: "NotEligible", args: [OWNER] })); }; };
+  await failing("account_listed", refuses, { listed: false });
+  await failing("consent", refuses, { consent: false });
+  const lenient = await saleWorld({ listed: false });
+  lenient.w.call = () => "0x";
+  assert.equal((await run(lenient.c, "check_eligibility", elig)).eligible, true, "the hook's own scan outranks the 8-word reading");
   await failing("provider_cap", (w) => w.at(ELIGIBILITY, "committedBy", [995_000n, 1n]), {}, { amount: "10000" });
   await failing("cluster_cap", (w) => { w.at(PROVIDERS, "clusterOf", 7n); w.at(ELIGIBILITY, "committedByCluster", 999_999n); }, {}, { amount: "10000" });
   const dry = await failing("hook_dry_run", (w) => { w.call = () => { throw revert(encodeErrorResult({ abi: abi.eligibility, errorName: "NotEligible", args: [OWNER] })); }; });
@@ -196,9 +201,13 @@ const bid = { intent: "swap-eth-usd", bidder: bidder.address, owner: OWNER, amou
 const submitBid = (r: any) => decodeFunctionData({ abi: abi.auction, data: r.steps.at(-1).data });
 
 test("prepare_bid: refused when the hook would turn it away, or the price, amount or funds do not fit", async () => {
-  assert.equal((await run((await saleWorld({ listed: false })).c, "prepare_bid", bid)).code, "not_eligible");
-  const refused = await run((await saleWorld({ consent: false })).c, "prepare_bid", bid);
-  assert.deepEqual(refused.checks.map((x: any) => x.check), ["consent"], "the reasons, only those that failed");
+  const unlisted = await saleWorld({ listed: false });
+  unlisted.w.call = () => { throw revert(encodeErrorResult({ abi: abi.eligibility, errorName: "NotEligible", args: [OWNER] })); };
+  assert.equal((await run(unlisted.c, "prepare_bid", bid)).code, "not_eligible");
+  const noConsent = await saleWorld({ consent: false });
+  noConsent.w.call = () => { throw revert(encodeErrorResult({ abi: abi.eligibility, errorName: "NotEligible", args: [OWNER] })); };
+  const refused = await run(noConsent.c, "prepare_bid", bid);
+  assert.deepEqual(refused.checks.map((x: any) => x.check), ["consent", "hook_dry_run"], "the reasons, only those that failed");
   assert.ok(refused.passed.includes("probation"));
 
   const { c, w } = await saleWorld();

@@ -1,6 +1,7 @@
 // The connector as an MCP server over streamable HTTP, stateless: every request gets its own server
 // object and nothing is kept between calls but the caches in front of the chain. `handler(req)` takes
 // a web `Request` and returns a `Response`, so the site can mount it at /mcp in a few lines.
+import { boundedText } from "./bounded.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
@@ -49,7 +50,7 @@ export const tools = [
   tool({ name: "auction_status", title: "Sponsored auction status", cached: true, schema: statusSchema, run: auctionStatus,
     description: "The sponsored sale of an intent: its auction, blocks, clearing and floor price, amount raised, graduation, bids so far, the eligibility rules and the sale's status. Read only." }),
   tool({ name: "check_eligibility", title: "Would this bid be admitted", cached: true, schema: eligibilitySchema, run: checkEligibility,
-    description: "Dry-run the eligibility hook for a bid by a provider from a wallet: each check (auction, minimum, name, probation, score floor, ENSIP-28 listing and consent, caps) with its reason, and the hook itself asked in a simulation. Read only." }),
+    description: "Dry-run the eligibility hook for a bid (answers are cached for 10 seconds) by a provider from a wallet: each check (auction, minimum, name, probation, score floor, ENSIP-28 listing and consent, caps) with its reason, and the hook itself asked in a simulation. Read only." }),
   tool({ name: "prepare_bid", title: "Prepare a bid", cached: false, schema: bidSchema, run: prepareBid,
     description: "Calldata to bid in the sponsored auction: any missing USDC and Permit2 approvals, then submitBid with the hook data the eligibility hook expects. Runs check_eligibility first and refuses with the reasons if the hook would turn the bid away. Sends nothing." }),
   tool({ name: "prepare_exit_and_claim", title: "Prepare exit and claim", cached: false, schema: exitSchema, run: prepareExitAndClaim,
@@ -96,10 +97,14 @@ function rpcError(status: number, code: number, message: string, headers: Record
 }
 
 /** The client behind a proxy, from the header the platform sets; one shared bucket if there is none. */
-export function clientIp(req: Request, header = "x-forwarded-for"): string {
-  const value = req.headers.get(header) ?? req.headers.get("x-real-ip");
-  return value?.split(",")[0].trim().slice(0, 64) || "unknown";
+export function clientIp(req: Request, header = "x-forwarded-for", trustedHops = 1): string {
+  if (header.toLowerCase() !== "x-forwarded-for") return (req.headers.get(header) ?? "").trim().slice(0, 64) || "unknown";
+  // each proxy appends the address it saw, so the client's own entries are on the left and cannot be trusted:
+  // count `trustedHops` from the right (1 = the address the nearest proxy saw)
+  const hops = (req.headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  return hops[hops.length - Math.max(1, trustedHops)]?.slice(0, 64) || (req.headers.get("x-real-ip") ?? "").trim().slice(0, 64) || "unknown";
 }
+
 
 export function createConnector(config: Config, overrides: Parameters<typeof createCtx>[1] = {}): Connector {
   const ctx = createCtx(config, overrides);
@@ -133,12 +138,16 @@ export function createConnector(config: Config, overrides: Parameters<typeof cre
     return server;
   }
 
-  async function handler(req: Request): Promise<Response> {
+  async function handler(request: Request): Promise<Response> {
+    let req = request;
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     // stateless: no stream to open, nothing to delete
     if (req.method !== "POST") return rpcError(405, -32000, "this endpoint takes POST", { allow: "POST, OPTIONS" });
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return rpcError(413, -32000, "the request is too large");
-    if (!limiter.allow(clientIp(req, config.ipHeader))) return rpcError(429, -32000, "too many requests", { "retry-after": String(limiter.retryAfter()) });
+    if (!limiter.allow(clientIp(req, config.ipHeader, config.trustedHops))) return rpcError(429, -32000, "too many requests", { "retry-after": String(limiter.retryAfter()) });
+    const text = await boundedText(req, MAX_BODY);
+    if (text === null) return rpcError(413, -32000, "the request is too large");
+    req = new Request(req.url, { method: req.method, headers: req.headers, body: text });
 
     const server = build();
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
