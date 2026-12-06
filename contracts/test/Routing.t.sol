@@ -470,7 +470,7 @@ contract RoutingTest is Resolving, Ether8Routing {
         r.scores.withdrawBond();
 
         _register(late);
-        (address account,,) = r.scores.probers(2);
+        (address account,,,) = r.scores.probers(2);
         assertEq(account, late);
     }
 
@@ -624,16 +624,74 @@ contract RoutingTest is Resolving, Ether8Routing {
         assertEq(r.scores.seedOf(epoch), keccak256(abi.encode(share, hash)));
     }
 
-    /// @dev Closes made after an assignment's commit window has passed draw nobody for it.
-    function test_catchingUpSkipsDrawsThatNobodyCouldUse() public {
+    /// @dev Far behind, the epochs that nobody was drawn for are skipped.
+    function test_catchingUpSkipsTheEpochsNobodyWasDrawnFor() public {
         uint64 epoch = genesis + 3;
-        _goTo(epoch + 6, 10);
-        for (uint64 e = epoch; e < epoch + 6; ++e) {
+        uint64 now_ = epoch + 100;
+        _goTo(now_, 10);
+        // drawn before the closes fell behind: these two are still judged one by one
+        r.scores.close(epoch);
+        assertEq(r.scores.lastClosed(), epoch);
+        vm.expectEmit(address(r.scores));
+        emit ScoreBook.Skipped(epoch + 2, now_ - 3);
+        r.scores.close(epoch + 1);
+        assertEq(r.scores.lastClosed(), now_ - 3);
+        vm.expectRevert(abi.encodeWithSelector(ScoreBook.NotNext.selector, now_ - 2));
+        r.scores.close(epoch + 2);
+        vm.expectRevert(ScoreBook.NotReady.selector);
+        r.scores.seedOf(now_ - 4);
+
+        r.scores.close(now_ - 2);
+        r.scores.close(now_ - 1);
+        assertEq(r.scores.assignedTo(now_, probers[0]).length, 2);
+        assertEq(r.scores.assignedTo(now_ + 1, probers[0]).length, 2);
+    }
+
+    /// @dev A few epochs behind, every draw can still hold something: none is skipped.
+    function test_aShortDelaySkipsNothing() public {
+        uint64 epoch = genesis + 3;
+        _goTo(epoch + 3, 10);
+        for (uint64 e = epoch; e < epoch + 3; ++e) {
             r.scores.close(e);
+            assertEq(r.scores.lastClosed(), e);
         }
-        // epoch + 5 can no longer be committed to, epoch + 6 still can
-        assertEq(r.scores.assignedTo(epoch + 5, probers[0]).length, 0);
-        assertEq(r.scores.assignedTo(epoch + 6, probers[0]).length, 2);
+        assertEq(r.scores.assignedTo(epoch + 3, probers[0]).length, 2);
+    }
+
+    // Absent probers
+
+    function test_aProberThatDoesNotCommitIsBenched() public {
+        uint64 epoch = genesis + 3;
+        silent[probers[1]] = true;
+        uint256 bond = r.scores.bondOf(probers[1]);
+        _commitAndReveal(epoch, address(0));
+        vm.expectEmit(address(r.scores));
+        emit ScoreBook.Benched(epoch, alpha, probers[1], epoch + 8);
+        _finish(epoch);
+        assertEq(r.scores.bondOf(probers[1]), bond);
+        (,,, uint32 benched) = r.scores.probers(1);
+        assertEq(benched, epoch + 8);
+
+        // the draw for epoch + 1 was already made; from epoch + 2 it is left out, for six epochs
+        silent[probers[1]] = false;
+        assertTrue(_drawn(epoch + 1, probers[1], alpha));
+        for (uint64 e = epoch + 1; e < epoch + 7; ++e) {
+            assertFalse(_drawn(e + 1, probers[1], alpha));
+            _close(e);
+        }
+        assertTrue(_drawn(epoch + 8, probers[1], alpha));
+    }
+
+    /// @dev When most of a draw stays away, the provider may be unmeasurable: nobody is benched.
+    function test_nobodyIsBenchedWhenMostOfTheDrawIsAbsent() public {
+        for (uint256 i; i < 3; ++i) {
+            silent[probers[i]] = true;
+        }
+        _round(genesis + 3, address(0));
+        for (uint256 i; i < probers.length; ++i) {
+            (,,, uint32 benched) = r.scores.probers(i);
+            assertEq(benched, 0);
+        }
     }
 
     // Gas
