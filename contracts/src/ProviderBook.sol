@@ -65,6 +65,7 @@ contract ProviderBook is Ownable {
     error PayeeNotListed(address payee);
     error PayeeNotClaimant(address payee);
     error OptedOut(address provider);
+    error AlreadyClaimed(address provider);
     error StillBonded();
     error TooManyAccounts();
     error BondTooLow();
@@ -90,19 +91,21 @@ contract ProviderBook is Ownable {
 
     /// @notice List a provider from the index before it has claimed its entry.
     function list(address provider, string calldata intent) external onlyOwner {
+        Status status = providerOf[provider].status;
         // Only its own claim brings back a provider that left.
-        if (providerOf[provider].status == Status.Delisted) revert OptedOut(provider);
-        if (providerOf[provider].status != Status.Claimed) {
-            _activate(provider, Status.Listed);
-            emit Listed(provider);
-        }
+        if (status == Status.Delisted) revert OptedOut(provider);
+        // A claimed provider chooses its intents itself.
+        if (status == Status.Claimed) revert AlreadyClaimed(provider);
+        _activate(provider, Status.Listed);
+        emit Listed(provider);
         _join(provider, intent);
     }
 
     /// @notice Claim as the owner of `<label>.providers.<root>`. The name's address record is the
     ///         payment address: it must be the caller, which titles are awarded to, and be listed
     ///         in `accounts[<chain>]` with a valid consent.
-    ///         Anything sent is added to the bond.
+    ///         Anything sent is added to the bond. Intents it was only listed in are dropped:
+    ///         it joins the ones it wants.
     function claim(string calldata label) external payable {
         if (PROVIDER_REGISTRY.getOwner(uint256(keccak256(bytes(label)))) != msg.sender) {
             revert NotNameOwner();
@@ -118,6 +121,7 @@ contract ProviderBook is Ownable {
             cluster = _cluster(accounts[i], cluster);
         }
 
+        if (p.status == Status.Listed) _leaveIntents(msg.sender);
         _activate(msg.sender, Status.Claimed);
         emit Claimed(msg.sender, label, payee, cluster);
     }
@@ -226,12 +230,16 @@ contract ProviderBook is Ownable {
         p.status = Status.Delisted;
         delistedEpochOf[provider] = block.timestamp / EPOCH_SECONDS;
         _remove(_active, provider);
+        _leaveIntents(provider);
+        emit Delisted(provider);
+    }
+
+    function _leaveIntents(address provider) internal {
         bytes32[] storage joined = _intentsOf[provider];
         for (uint256 i; i < joined.length; ++i) {
             _remove(_members[joined[i]], provider);
         }
         delete _intentsOf[provider];
-        emit Delisted(provider);
     }
 
     /// @dev Every account listed for this chain with its consent checked, and the payment address,

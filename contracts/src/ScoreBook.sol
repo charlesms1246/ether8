@@ -99,6 +99,8 @@ contract ScoreBook {
     uint256 internal constant JOIN_DELAY = 3;
     /// @dev A bond stays this many epochs after the last one its prober can have been drawn for.
     uint256 internal constant UNBONDING = 2;
+    /// @dev The bytes 0 to 31, from the lowest up.
+    uint256 private constant IDENTITY = 0x1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100;
     /// @dev EIP-2935 block hash history.
     address internal constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
 
@@ -171,6 +173,8 @@ contract ScoreBook {
         if (
             params.commitWindow >= params.revealEnd || params.revealEnd > params.epochSeconds || params.minReveals == 0
                 || params.probersPerProvider < params.minReveals || params.probersPerProvider % 2 == 0
+                // a median latency of 0 would then divide by zero, and no later epoch could close
+                || params.latencyRef == 0
         ) revert InvalidParams();
         PROVIDERS = providers;
         EPOCH_SECONDS = params.epochSeconds;
@@ -541,36 +545,38 @@ contract ScoreBook {
     ///      indices. The shuffle does not depend on the provider's cluster, which the provider can
     ///      still change once the seed is known.
     function _pick(Candidate[] memory pool, address provider, bytes32 random) internal view returns (uint32 drawn) {
-        uint256 cluster = PROVIDERS.clusterOf(provider);
-        uint256[] memory order = new uint256[](pool.length);
-        for (uint256 i; i < pool.length; ++i) {
-            order[i] = i;
-        }
+        // the positions being shuffled, one byte for each of the MAX_PROBERS
+        uint256 order = IDENTITY;
         uint256 count = pool.length < PROBERS_PER_PROVIDER ? pool.length : PROBERS_PER_PROVIDER;
         if (count != 0 && count % 2 == 0) --count;
 
         for (uint256 i; i < count; ++i) {
             uint256 j = i + uint256(keccak256(abi.encode(random, i))) % (pool.length - i);
-            (order[i], order[j]) = (order[j], order[i]);
-            Candidate memory candidate = pool[order[i]];
-            if (candidate.account == provider || (cluster != 0 && candidate.cluster == cluster)) continue;
+            uint256 picked = (order >> (j * 8)) & 0xff;
+            // move what was at `i` to `j`; position `i` is not read again
+            order ^= (((order >> (i * 8)) & 0xff) ^ picked) << (j * 8);
+            Candidate memory candidate = pool[picked];
+            if (
+                candidate.account == provider
+                    || (candidate.cluster != 0 && candidate.cluster == PROVIDERS.clusterOf(provider))
+            ) continue;
             // an index is below MAX_PROBERS, 32
             // forge-lint: disable-next-line(unsafe-typecast)
             drawn |= uint32(_bit(candidate.index));
         }
     }
 
-    /// @dev The lower median.
+    /// @dev The lower median. Sorts `values` in place.
     function _median(uint256[] memory values) internal pure returns (uint256) {
-        uint256[] memory sorted = new uint256[](values.length);
-        for (uint256 i; i < values.length; ++i) {
+        for (uint256 i = 1; i < values.length; ++i) {
+            uint256 value = values[i];
             uint256 j = i;
-            for (; j > 0 && sorted[j - 1] > values[i]; --j) {
-                sorted[j] = sorted[j - 1];
+            for (; j > 0 && values[j - 1] > value; --j) {
+                values[j] = values[j - 1];
             }
-            sorted[j] = values[i];
+            values[j] = value;
         }
-        return sorted[(sorted.length - 1) / 2];
+        return values[(values.length - 1) / 2];
     }
 
     function _bit(uint256 index) internal pure returns (uint256) {
