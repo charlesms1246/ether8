@@ -14,10 +14,15 @@ import { circle } from "./sources/circle.ts";
 import { defillama } from "./sources/defillama.ts";
 import { ether8 } from "./sources/ether8.ts";
 import { mcp } from "./sources/mcp.ts";
+import { agents } from "./sources/agents.ts";
+import { onchain } from "./sources/onchain.ts";
+import { type AgentStats, type OnchainStats, addAgent, addOnchain, newAgentStats, newOnchainStats } from "./stats.ts";
 
-const SOURCES: Record<string, Source> = { ether8, cdp, circle, mcp, defillama };
+const SOURCES: Record<string, Source> = { ether8, cdp, circle, mcp, defillama, onchain, agents };
 // Our own tree needs an RPC and the ProviderBook address, so it is opt-in: --sources ether8,cdp,...
-// List it first so the liveness budget reaches it.
+// List it first so the liveness budget reaches it. The on-chain crawls (onchain: DeFi services on
+// Ethereum and Base; agents: ERC-8004 registries on Ethereum, Base and Sepolia) read public RPCs
+// for minutes, so they are opt-in too.
 const CATALOGUES = ["cdp", "circle", "mcp", "defillama"];
 
 const { positionals, values } = parseArgs({
@@ -55,6 +60,8 @@ async function crawl() {
   const status = { listed: 0, live: 0 };
   const intents: Record<string, number> = {};
   let probed = 0;
+  let onchainStats: OnchainStats | undefined;
+  let agentStats: AgentStats | undefined;
 
   for (const name of names) {
     const s = (perSource[name] = { fetched: 0, kept: 0, duplicates: 0, crossSource: 0, skipped: 0, withIntent: 0 } as (typeof perSource)[string]);
@@ -90,6 +97,8 @@ async function crawl() {
           }
           s.kept++;
           status[entry.status]++;
+          if (entry.source === "onchain") addOnchain((onchainStats ??= newOnchainStats()), entry);
+          if (entry.source === "agents") addAgent((agentStats ??= newAgentStats()), entry);
           if (entry.intent) {
             s.withIntent++;
             intents[entry.intent] = (intents[entry.intent] ?? 0) + 1;
@@ -133,7 +142,7 @@ async function crawl() {
     incomplete: failedSources.length > 0,
     failedSources,
   };
-  const stats = { count: leaves.length, perSource, status, withIntent, probed, intents };
+  const stats = { count: leaves.length, perSource, status, withIntent, probed, intents, onchain: onchainStats, agents: agentStats };
   await writeFile(join(values.out, "root.json"), JSON.stringify(rootJson, null, 2) + "\n");
   await writeFile(join(values.out, "stats.json"), JSON.stringify(stats, null, 2) + "\n");
   console.log(JSON.stringify({ ...rootJson, perSource, status, withIntent }, null, 2));
@@ -162,6 +171,6 @@ const command = positionals[0];
 if (command === "crawl") await crawl();
 else if (command === "proof") await proof();
 else {
-  console.error("usage: cli.ts crawl [--sources ether8,cdp,circle,mcp,defillama] [--max-pages N] [--out DIR] [--liveness] [--liveness-max N] [--allow-partial]\n       cli.ts proof --key KEY [--out DIR]");
+  console.error("usage: cli.ts crawl [--sources ether8,cdp,circle,mcp,defillama,onchain,agents] [--max-pages N] [--out DIR] [--liveness] [--liveness-max N] [--allow-partial]\n       cli.ts proof --key KEY [--out DIR]");
   process.exitCode = 1;
 }
