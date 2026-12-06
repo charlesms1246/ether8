@@ -5,7 +5,7 @@
 
 export type Rgb = [number, number, number];
 /** The most a blob cell shows (at a blob's centre, away from the content). Text contrast is checked at it. */
-export const BLOB_ALPHA = 0.5;
+export const BLOB_ALPHA = 0.62;
 /** One blob: a home position and radius in viewport fractions, and a slow elliptical drift. */
 export type Blob = { colour: Rgb; x: number; y: number; r: number; ax: number; ay: number; period: number; phase: number };
 
@@ -83,7 +83,7 @@ export function blobField(out: Uint8ClampedArray, f: FieldInput) {
       out[i + 1] = mix(f.grey[1], g);
       out[i + 2] = mix(f.grey[2], bl);
       // Blobs dim behind the content too, but less than the grey, so their colour still reads there.
-      out[i + 3] = 255 * (f.greyAlpha * q * (1 - k) + f.blobAlpha * (0.45 + 0.55 * q) * k);
+      out[i + 3] = 255 * (f.greyAlpha * q * (1 - k) + f.blobAlpha * (0.55 + 0.45 * q) * k);
     }
   }
 }
