@@ -1,10 +1,13 @@
 // The results under the answer card, like a web results page: the sponsored title of the same
 // intent, the other ranked titles, and every provider the main answer routes to. Each title is its
-// own live resolution through lib/search.ts; nothing here ranks, picks or guesses.
+// own live resolution by the SDK, on chain with search off (an exact canonical name needs no
+// spelling correction); nothing here ranks, picks or guesses.
 import { DICTIONARY } from "@ether8/names";
 import type { ReactNode } from "react";
 import type { Address } from "viem";
-import { liveCanonicalSearch, liveScores } from "@/lib/live";
+import type { Answer } from "@ether8/sdk";
+import type { Result } from "@/lib/chain";
+import { liveScores, liveTitleAnswers } from "@/lib/live";
 import type { Provider } from "@/lib/providers";
 import { type TitleRef, resultSections } from "@/lib/results";
 import { Addr, Badge, NameLink, bps, time } from "./ui";
@@ -24,7 +27,7 @@ function Row({ name, badges, children }: { name: string; badges: ReactNode; chil
   );
 }
 
-type Resolved = { title: TitleRef; result: Awaited<ReturnType<typeof liveCanonicalSearch>> };
+type Resolved = { title: TitleRef; result: Result<Answer> };
 
 /** One title's row, from the SDK's verdict on it. A holder is shown only while the title is live. */
 function TitleRow({ title, result, labels }: Resolved & { labels: Map<string, string> }) {
@@ -37,15 +40,7 @@ function TitleRow({ title, result, labels }: Resolved & { labels: Map<string, st
       </Row>
     );
   }
-  const sdk = result.value.sdk;
-  if (!sdk || !sdk.ok) {
-    return (
-      <Row name={title.name} badges={family}>
-        <span className="muted">status unavailable{sdk ? `: ${sdk.error}` : ""}</span>
-      </Row>
-    );
-  }
-  const a = sdk.answer;
+  const a = result.value;
   if (a.state === "live") {
     return (
       <Row
@@ -106,7 +101,7 @@ export async function IntentResults({
   const sections = resultSections(intent, mainName, DICTIONARY);
   const titles = sections.flatMap((s) => ("titles" in s ? s.titles : []));
   const [resolved, scores] = await Promise.all([
-    Promise.all(titles.map(async (title) => ({ title, result: await liveCanonicalSearch(title.name) }))),
+    liveTitleAnswers(titles.map((t) => t.name)).then((results) => results.map((result, i) => ({ title: titles[i], result }))),
     routed?.length ? liveScores() : Promise.resolve(null),
   ]);
   const byName = new Map(resolved.map((r) => [r.title.name, r]));
@@ -130,7 +125,7 @@ export async function IntentResults({
           // A qualifier with no title on chain for this intent is named once, not given a row.
           const rows = section.titles.map((t) => byName.get(t.name)!);
           const empty = rows.filter(
-            (r) => r.result.ok && r.result.value.sdk?.ok && r.result.value.sdk.answer.state === "unresolved",
+            (r) => r.result.ok && r.result.value.state === "unresolved",
           );
           const shown = rows.filter((r) => !empty.includes(r));
           return (

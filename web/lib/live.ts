@@ -2,10 +2,12 @@
 // (the "chain" profile in next.config.ts). A failure is thrown out of the cached function, so it
 // is never cached, and returned to the page as a shown reason, never as data.
 import "server-only";
+import { type Answer, resolve as sdkResolve } from "@ether8/sdk";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { readAuction } from "./auction";
 import { Unavailable, attempt, describe } from "./chain";
+import { config } from "./config";
 import { readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
@@ -100,3 +102,28 @@ export async function searchOnce(query: string, name: string) {
   await connection();
   return attempt(() => bounded(search(query, name)));
 }
+
+/**
+ * The SDK's verdict on a title's exact canonical name, with search off: read on chain only, so a
+ * title with no record reads as unresolved without a gateway round trip. Only canonical title
+ * names (dictionary qualifier x a parsed intent) reach this, so the cache stays bounded.
+ */
+async function cachedTitleAnswer(name: string): Promise<Answer> {
+  "use cache";
+  cacheLife("chain");
+  const cfg = config();
+  if (!cfg.universalResolver) throw new Unavailable("ENS_UNIVERSAL_RESOLVER is not configured");
+  let last = "no RPC endpoint is configured";
+  for (const rpcUrl of cfg.rpcUrls) {
+    try {
+      return await sdkResolve(name, { rpcUrl, universalResolver: cfg.universalResolver, search: false });
+    } catch (error) {
+      last = describe(error);
+    }
+  }
+  throw new Unavailable(last);
+}
+
+/** Every title in one parallel batch, each failing on its own. */
+export const liveTitleAnswers = (names: string[]) =>
+  Promise.all(names.map((name) => attempt(() => bounded(cachedTitleAnswer(name)))));
