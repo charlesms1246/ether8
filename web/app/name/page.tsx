@@ -102,6 +102,11 @@ function Detail({ s, labels }: { s: Search; labels: Map<string, string> }) {
                     <span className="muted small"> (the canonical form of the typed name; a missing or unknown qualifier reads as the default organic one)</span>
                   ) : null}
                 </span>
+              ) : s.gateway.state === "answered" && s.gateway.answer?.canonical ? (
+                // The exact parse failed but the gateway's bounded spelling correction found a name.
+                <span key="r">
+                  <NameLink name={s.gateway.answer.canonical} /> <Badge tone="warn">spelling corrected by the gateway</Badge>
+                </span>
               ) : (
                 <span key="r">
                   <Badge tone="neutral">no match</Badge> {REASONS[s.reading.reason] ?? s.reading.reason}
