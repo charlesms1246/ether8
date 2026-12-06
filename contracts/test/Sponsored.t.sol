@@ -157,6 +157,28 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
         console.log("units left in the auction", units.balanceOf(auction));
     }
 
+    /// @dev A bid an operator paid for ends with the provider: the units and the refund of what
+    ///      the price left unspent are the provider's, and the operator is left with nothing.
+    function test_aPartlyFilledOperatorBidRefundsTheProvider() public {
+        (address operatorAccount, uint256 operatorKey) = makeAddrAndKey("alpha-operator");
+        _listAccounts("m4-alpha", alpha, alphaKey, operatorAccount, operatorKey);
+        _openAfterScores();
+        uint64 submitted = uint64(block.number);
+        _bidFrom(operatorAccount, alpha, "m4-alpha", 10e6);
+        vm.roll(block.number + 1);
+        _bid(beta, "m4-beta", 10e6);
+        vm.roll(block.number + 20);
+        (, RoutingUnits units) = s.market.sales(keccak256(bytes(INTENT)), sale + 1);
+
+        uint256 before = usdc.balanceOf(alpha);
+        IAuctionBids(auction).exitPartiallyFilledBid(0, submitted + 1, 0);
+        IAuctionBids(auction).claimTokens(0);
+        assertGt(usdc.balanceOf(alpha), before);
+        assertEq(usdc.balanceOf(operatorAccount), 0);
+        assertGt(units.balanceOf(alpha), 0);
+        assertEq(units.balanceOf(operatorAccount), 0);
+    }
+
     function test_theScheduleMustFitTheEpochs() public {
         _round(genesis + 3, address(0));
         _goTo(genesis + 4, 10);
@@ -190,6 +212,49 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
         _bid(alpha, "m4-alpha", 10e6 + 1);
 
         _bid(alpha, "m4-alpha", 1e6);
+    }
+
+    /// @dev DC28: a provider's operator account, listed under ENSIP-28, pays for its bids; the
+    ///      units, the refund and the caps are the provider's.
+    function test_aListedOperatorBidsForTheProvider() public {
+        (address operatorAccount, uint256 operatorKey) = makeAddrAndKey("alpha-operator");
+        _listAccounts("m4-alpha", alpha, alphaKey, operatorAccount, operatorKey);
+        _openAfterScores();
+
+        uint256 own = usdc.balanceOf(alpha);
+        _bidFrom(operatorAccount, alpha, "m4-alpha", 6e6);
+        assertEq(usdc.balanceOf(operatorAccount), 0);
+        assertEq(usdc.balanceOf(alpha), own);
+
+        // the cap is the provider's, whoever pays
+        _expectRejected(abi.encodeWithSignature("CapExceeded(uint256,uint256)", 10e6 + 1, 10e6));
+        _bid(alpha, "m4-alpha", 4e6 + 1);
+
+        _bid(beta, "m4-beta", 3e6);
+        _claim(2);
+        _awardNextEpoch();
+
+        // the units are alpha's, not the operator's
+        (, RoutingUnits units) = s.market.sales(keccak256(bytes(INTENT)), sale + 1);
+        assertEq(units.balanceOf(operatorAccount), 0);
+        assertGt(units.balanceOf(alpha), 0);
+        (address[] memory providers,) = _weights(FEATURED);
+        assertEq(providers[0], alpha);
+        assertEq(_addr(FEATURED), alpha);
+    }
+
+    /// @dev An account the provider has not listed cannot pay for its bids, and the operator of
+    ///      one provider cannot bid for another.
+    function test_onlyAListedAccountPaysForAProvider() public {
+        (address operatorAccount, uint256 operatorKey) = makeAddrAndKey("alpha-operator");
+        _listAccounts("m4-alpha", alpha, alphaKey, operatorAccount, operatorKey);
+        _openAfterScores();
+
+        _expectRejected(abi.encodeWithSignature("AccountNotListed(address)", operatorAccount));
+        _bidFrom(operatorAccount, beta, "m4-beta", 1e6);
+
+        _expectRejected(abi.encodeWithSignature("AccountNotListed(address)", beta));
+        _bidFrom(beta, alpha, "m4-alpha", 1e6);
     }
 
     /// @dev The router's sponsored pool, against the real market and books.
@@ -373,9 +438,14 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
     }
 
     function _bid(address provider, string memory label, uint128 amount) internal {
-        deal(c.usdc, provider, amount);
+        _bidFrom(provider, provider, label, amount);
+    }
+
+    /// @dev `payer` sends the bid and pays for it; the units and any refund are `provider`'s.
+    function _bidFrom(address payer, address provider, string memory label, uint128 amount) internal {
+        deal(c.usdc, payer, amount);
         address permit2 = vm.envAddress("PERMIT2");
-        vm.startPrank(provider);
+        vm.startPrank(payer);
         usdc.approve(permit2, amount);
         IPermit2(permit2).approve(c.usdc, auction, uint160(amount), uint48(block.timestamp + 1 hours));
         if (rejection.length != 0) {

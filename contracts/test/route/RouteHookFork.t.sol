@@ -34,9 +34,9 @@ interface IUniversalRouter {
 ///      and 4893, are under the floor of 5000): `ScoreBook.FLOOR()`, so `OrganicRanker.rank`
 ///      computes real weights from the real scores and members, and `ScoreBook.eligible` for
 ///      those members. `ScoreBook.currentEpoch()` is mocked only while the rule is set, so it
-///      applies at once instead of two epochs later. When no keeper has published the current
-///      epoch, the publication and the members' scores of the epoch before are mocked too, so the
-///      test does not depend on one running.
+///      applies at once instead of two epochs later. When the keeper has not published the current
+///      epoch, or a member has no score from the epoch before, the publication and the members'
+///      scores of the epoch before are mocked too, so the test does not depend on the live ranking.
 contract RouteHookForkTest is Test {
     /// @dev Universal Router commands.
     uint8 internal constant V4_SWAP = 0x10;
@@ -128,7 +128,7 @@ contract RouteHookForkTest is Test {
         uint64 epoch = scores.currentEpoch();
         address[] memory members = providers.membersOf(INTENT);
         assertGt(members.length, 0);
-        if (ranker.publishedEpoch(keccak256(bytes(INTENT))) != epoch) _standInForKeeper(members, epoch);
+        if (!_isLive(members, epoch)) _standInForKeeper(members, epoch);
 
         vm.mockCall(address(scores), abi.encodeWithSelector(scores.FLOOR.selector), abi.encode(uint16(1)));
         for (uint256 i; i < members.length; ++i) {
@@ -153,8 +153,19 @@ contract RouteHookForkTest is Test {
         }
     }
 
+    /// @dev The keeper published this epoch and every member has a score from the epoch before: when
+    ///      probers are out or the keeper is behind, neither holds and the live ranking is empty.
+    function _isLive(address[] memory members, uint64 epoch) internal view returns (bool) {
+        if (ranker.publishedEpoch(keccak256(bytes(INTENT))) != epoch) return false;
+        for (uint256 i; i < members.length; ++i) {
+            (, bool known) = scores.scoreOf(members[i], epoch - 1);
+            if (!known) return false;
+        }
+        return true;
+    }
+
     function _standInForKeeper(address[] memory members, uint64 epoch) internal {
-        console.log("no keeper published this epoch: the publication and last scores are mocked");
+        console.log("the live ranking is not ready: the publication and last scores are mocked");
         vm.mockCall(
             address(ranker),
             abi.encodeWithSelector(ranker.publishedEpoch.selector, keccak256(bytes(INTENT))),

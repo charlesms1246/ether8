@@ -125,14 +125,16 @@ abstract contract Ether8Routing is Ether8Tree {
 
     /// @dev Sent by the provider, whose account is also the payment address: it lists that account
     ///      under ENSIP-28 with its consent, claims its listing with a bond and joins the intent.
+    ///      A non-zero `bidderKey` lists the provider's bidding account too, with its consent.
     function _claimProvider(
         Config memory c,
         address operator,
         string memory label,
         uint256 providerKey,
+        uint256 bidderKey,
         string memory intent
     ) internal {
-        _writeConsent(c, operator, label, providerKey);
+        _writeConsent(c, operator, label, providerKey, bidderKey);
 
         ProviderBook book = _routing(c, operator).providers;
         (ProviderBook.Status status,,) = book.providerOf(vm.addr(providerKey));
@@ -140,17 +142,26 @@ abstract contract Ether8Routing is Ether8Tree {
         book.join(intent);
     }
 
-    function _writeConsent(Config memory c, address operator, string memory label, uint256 key) internal {
+    function _writeConsent(Config memory c, address operator, string memory label, uint256 key, uint256 bidderKey)
+        internal
+    {
         address account = vm.addr(key);
+        bytes32 node = _node(c, _providerName(label));
         bytes memory name = _dns(c, _providerName(label));
         IDataSetter resolver = IDataSetter(address(_providerResolver(c, operator, label)));
         string memory list = string.concat("accounts[", Strings.toString(block.chainid), "]");
 
-        resolver.setData(name, list, abi.encode(account));
+        resolver.setData(name, list, bidderKey == 0 ? abi.encode(account) : abi.encode(account, vm.addr(bidderKey)));
         resolver.setData(
             name,
             string.concat(list, "[", Strings.toHexString(account), "]"),
-            _consent(_node(c, _providerName(label)), key, block.timestamp + 365 days)
+            _consent(node, key, block.timestamp + 365 days)
+        );
+        if (bidderKey == 0) return;
+        resolver.setData(
+            name,
+            string.concat(list, "[", Strings.toHexString(vm.addr(bidderKey)), "]"),
+            _consent(node, bidderKey, block.timestamp + 365 days)
         );
     }
 
