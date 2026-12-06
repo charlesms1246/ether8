@@ -2,6 +2,7 @@
 pragma solidity 0.8.25;
 
 import {Script, console} from "forge-std/Script.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -73,10 +74,34 @@ contract DeployRouteHook is Script {
         }
         vm.stopBroadcast();
 
-        console.log("RouteSync     ", library_);
-        console.log("TicketFactory ", address(tickets));
-        console.log("RouteHook     ", address(hook));
+        console.log(string.concat("ROUTE_SYNC_LIBRARY=", vm.toString(library_)));
+        console.log(string.concat("TICKET_FACTORY=", vm.toString(address(tickets))));
+        console.log(string.concat("ROUTE_HOOK=", vm.toString(address(hook))));
         console.log("rule v1 active from epoch", hook.ruleOf(INTENT, 1).activeFrom);
+    }
+
+    /// @notice Opt the provider at `index` of the agent mnemonic in to the pools of `ROUTE_HOOK`,
+    ///         topping its bonds up with the deployer's USDC if it holds too little.
+    function optIn(uint32 index) external {
+        RouteHook hook = RouteHook(vm.envAddress("ROUTE_HOOK"));
+        IERC20 usdc = IERC20(vm.envAddress("USDC_SEPOLIA"));
+        uint256 providerKey = vm.deriveKey(vm.envString("AGENT_MNEMONIC"), index);
+        address provider = vm.addr(providerKey);
+        bool sponsored = address(hook.MARKET()) != address(0);
+
+        uint256 needed = (sponsored ? 2 : 1) * uint256(PROVIDER_BOND);
+        uint256 held = usdc.balanceOf(provider);
+        if (held < needed) {
+            vm.startBroadcast(_deployerKey());
+            require(usdc.transfer(provider, needed - held), "USDC transfer failed");
+            vm.stopBroadcast();
+        }
+
+        vm.startBroadcast(providerKey);
+        usdc.approve(address(hook), needed);
+        hook.optIn(INTENT, 1);
+        if (sponsored) hook.optIn(string.concat("featured.", INTENT), 1);
+        vm.stopBroadcast();
     }
 
     /// @dev As `Ether8.s.sol` reads it: accepted with or without the 0x prefix.
