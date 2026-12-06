@@ -113,3 +113,13 @@ test("a provider at the cap is not turned away for its length", async () => {
   assert.doesNotMatch(!v.ok ? v.reason : "", /more than/);
   assert.equal(reads.get(full.provider), 2);
 });
+
+test("one account over the cap is refused, without reading a proof", async () => {
+  const over: Entry = { label: "over", provider: address(4), agentId: 4n, listed: [address(4), ...Array.from({ length: MAX_ACCOUNTS }, (_, i) => address(3000 + i))] };
+  assert.equal(over.listed.length, MAX_ACCOUNTS + 1);
+  const { client, reads } = node([over]);
+  const ctx = { ...context(client), directory: { labelOf: async () => "over", agentIdOf: async () => 4n } };
+  const v = await verifyProvider(ctx, { validUntil: 10n }, over.provider);
+  assert.match(!v.ok ? v.reason : "", /more than 8 accounts/);
+  assert.equal(reads.get(over.provider), 1);
+});
