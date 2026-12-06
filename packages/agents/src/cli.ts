@@ -14,6 +14,7 @@ import { mnemonicToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, paidCall, payer, topUp } from "./call.ts";
 import { type Prober, type ScoreBook, runProber } from "./prober.ts";
+import { revertName } from "./keeper.ts";
 import { contractSender } from "./wallet.ts";
 
 const abi = parseAbi([
@@ -25,6 +26,7 @@ const abi = parseAbi([
   "function commit(uint64 epoch, address provider, bytes32 commitment)",
   "function reveal(uint64 epoch, address provider, uint32 latencyP50, uint16 availabilityBps, bool schemaOk, bytes32 salt)",
   "error NotReady()",
+  "error AlreadyRevealed()",
 ]);
 
 const TIMEOUT_MS = 10_000;
@@ -142,7 +144,12 @@ async function run() {
     },
     reveal: async (epoch, provider, m, salt) => {
       const args = [epoch, provider, m.latencyP50, m.availabilityBps, m.schemaOk, salt];
-      await send({ address, abi, functionName: "reveal", args });
+      try {
+        await send({ address, abi, functionName: "reveal", args });
+      } catch (error) {
+        // an earlier attempt was mined although its receipt never came
+        if (revertName(error) !== "AlreadyRevealed") throw error;
+      }
     },
   };
 

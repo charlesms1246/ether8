@@ -2,6 +2,7 @@
 import { createPublicClient, erc20Abi, http, parseAbi } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
+import { Agent, setGlobalDispatcher } from "undici";
 import { fundedBy, selfSettlement } from "./chain.ts";
 import { quoter } from "./quote.ts";
 import { providerServer } from "./server.ts";
@@ -15,6 +16,9 @@ const env = (name: string): string => {
 const CLOAK_DELAY_MS = 3000;
 const DROP_MS = 60_000;
 const hex = (value: string) => (value.startsWith("0x") ? value : `0x${value}`) as `0x${string}`;
+
+// The default closes an idle connection after 4 s, so most calls would open new ones to the RPC.
+setGlobalDispatcher(new Agent({ keepAliveTimeout: 60_000 }));
 
 const label = env("LABEL");
 const account = privateKeyToAccount(hex(env("PROVIDER_PRIVATE_KEY").trim()));
@@ -41,7 +45,7 @@ providerServer({
     maxTimeoutSeconds: 60,
     extra: { name, version },
   },
-  settlement: selfSettlement(client, transport, sepolia, account),
+  settlement: selfSettlement(client, sepolia, account),
   quote: quoter(client, hex(env("V4_QUOTER")), usdc),
   // one epoch
   replayMs: Number(env("EPOCH_SECONDS")) * 1000,

@@ -9,16 +9,19 @@ import {
   type Hex,
   type LocalAccount,
   type PublicClient,
-  type Transport,
   TransactionReceiptNotFoundError,
-  createWalletClient,
+  encodeFunctionData,
   parseAbi,
   parseAbiItem,
   parseSignature,
 } from "viem";
 import { createNonceQueue } from "../../src/sender.ts";
-import { gasLimit } from "../../src/wallet.ts";
 import type { Settlement } from "./server.ts";
+
+// A transfer is signed with this limit, not estimated, to save a round trip. Sepolia's own estimates
+// are 186k to a recipient that holds the token and 288k to one that does not.
+export const TRANSFER_GAS = 450_000n;
+const FEES_TTL_MS = 60_000;
 
 const token = parseAbi([
   "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
@@ -26,12 +29,26 @@ const token = parseAbi([
 
 export function selfSettlement(
   client: PublicClient,
-  transport: Transport,
   chain: Chain,
   account: LocalAccount,
 ): Settlement {
-  const wallet = createWalletClient({ account, chain, transport });
-  const queue = createNonceQueue(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }));
+  // nothing else sends from a provider's account
+  const queue = createNonceQueue(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }), {
+    remember: true,
+  });
+
+  let fees: { at: number; value: Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> } | undefined;
+  /** Fees of the last minute, with room for the base fee to rise meanwhile. */
+  function currentFees() {
+    if (fees && Date.now() - fees.at < FEES_TTL_MS) return fees.value;
+    const value = client.estimateFeesPerGas().then((f) => ({
+      maxFeePerGas: f.maxFeePerGas * 2n,
+      maxPriorityFeePerGas: f.maxPriorityFeePerGas,
+    }));
+    fees = { at: Date.now(), value };
+    value.catch(() => (fees = undefined));
+    return value;
+  }
   // The library only verifies here, so it is given nothing that can send.
   const unsupported = () => Promise.reject(new Error("unsupported"));
   const reader = toFacilitatorEvmSigner({
@@ -46,7 +63,11 @@ export function selfSettlement(
   const verifier = new x402Facilitator().register(`eip155:${chain.id}` as const, new ExactEvmScheme(reader));
 
   return {
-    verify: (payload, requirements) => verifier.verify(payload, requirements),
+    verify(payload, requirements) {
+      // asked alongside, so that a submit need not wait for them
+      currentFees().catch(() => {});
+      return verifier.verify(payload, requirements);
+    },
 
     async submit(payload, requirements) {
       const { authorization: a, signature } = payload.payload as {
@@ -54,16 +75,26 @@ export function selfSettlement(
         signature: Hex;
       };
       const { r, s, yParity } = parseSignature(signature);
-      const call = {
-        account,
-        address: requirements.asset as Address,
+      const data = encodeFunctionData({
         abi: token,
         functionName: "transferWithAuthorization",
         args: [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, 27 + yParity, r, s],
-      } as const;
-      await client.simulateContract(call);
-      const gas = gasLimit(await client.estimateContractGas(call));
-      return queue.send((nonce) => wallet.writeContract({ ...call, gas, nonce }));
+      });
+      // `verify` has just simulated this transfer
+      const fee = await currentFees();
+      return queue.send(async (nonce) =>
+        client.sendRawTransaction({
+          serializedTransaction: await account.signTransaction({
+            type: "eip1559",
+            chainId: chain.id,
+            to: requirements.asset as Address,
+            data,
+            nonce,
+            gas: TRANSFER_GAS,
+            ...fee,
+          }),
+        }),
+      );
     },
 
     // one look, never a wait: nothing here may run on after a reply

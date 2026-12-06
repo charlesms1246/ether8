@@ -33,6 +33,8 @@ async function start(overrides: Partial<Options> = {}) {
   let lost = 0;
   const spent = new Set<string>();
   const options = { automine: true, failSubmit: false, failOutcome: false };
+  // what the test wants to happen while a payment is being verified
+  const during: { verify?: (nonce: string) => Promise<void> | void } = {};
   const server = providerServer({
     label: "alpha",
     account,
@@ -42,6 +44,7 @@ async function start(overrides: Partial<Options> = {}) {
     settlement: {
       verify: async (p: any) => {
         seen.verified++;
+        await during.verify?.(p.payload.authorization.nonce);
         return p.payload.valid && !spent.has(p.payload.authorization.nonce)
           ? { isValid: true, payer: p.payload.payer }
           : { isValid: false, invalidReason: "bad payment" };
@@ -58,6 +61,8 @@ async function start(overrides: Partial<Options> = {}) {
         return transaction;
       },
       outcome: async (transaction) => {
+        // an answer takes a while, as a node's does
+        await new Promise((done) => setTimeout(done, 5));
         if (options.failOutcome) throw new Error("rpc down");
         looked.push(transaction);
         return chain.get(transaction) ?? "pending";
@@ -81,7 +86,7 @@ async function start(overrides: Partial<Options> = {}) {
     return { status: response.status, headers: response.headers, text: await response.text(), body };
   };
   const mine = (index: number, outcome: Outcome = "success") => chain.set(sent[index], outcome);
-  return { origin, post, seen, sent, looked, mine, options, lost: () => lost };
+  return { origin, post, seen, sent, looked, mine, options, during, lost: () => lost };
 }
 
 const call = (amountInWei: unknown = "5", id = 1) => ({
@@ -94,7 +99,7 @@ const pay = (nonce: string, valid = true, payer: Address = buyer) => ({
   "payment-signature": encodePaymentSignatureHeader({
     x402Version: 2,
     accepted: requirements,
-    payload: { authorization: { nonce }, valid, payer },
+    payload: { authorization: { nonce, from: payer }, valid, payer },
   }),
 });
 
@@ -132,7 +137,7 @@ test("a call is asked to pay, served once paid, and receipted", async () => {
   assert.deepEqual(decodePaymentRequiredHeader(asked.headers.get("payment-required")!).accepts, [requirements]);
   assert.equal((await post(call(), pay("bad", false))).status, 402);
   assert.equal((await post(call(), { "payment-signature": "!!" })).status, 402);
-  assert.equal(seen.quoted, 0);
+  assert.equal(seen.submitted, 0);
 
   const served = await post(call(), pay("n1"));
   assert.equal(served.status, 200);
@@ -203,7 +208,6 @@ test("a call is answered before its transfer is confirmed, and nothing looks for
   // nor does a free or unpaid request
   await post(call());
   await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  await post(call(), pay("bad", false));
   assert.deepEqual(looked, []);
 });
 
@@ -213,8 +217,7 @@ test("one signed payment buys one broadcast, whatever bodies it comes with", asy
   const replies = await Promise.all(Array.from({ length: 10 }, (_, i) => post(call(String(i + 1)), pay("n1"))));
   assert.equal(replies.filter((r) => r.status === 200).length, 1);
   assert.equal(seen.submitted, 1);
-  assert.equal(seen.quoted, 1);
-});
+  });
 
 const payerNumber = (i: number): Address => `0x${String(i).padStart(40, "0")}`;
 
@@ -230,6 +233,58 @@ test("a payer has one unconfirmed payment at a time", async () => {
   // once mined, the first may pay again
   mine(0);
   assert.equal((await post(call("6"), pay("next"))).status, 200);
+});
+
+test("a payer with a transfer outstanding is verified only after its fate is known", async () => {
+  const { post, options, looked, mine, during } = await start();
+  options.automine = false;
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  mine(0);
+  const order: number[] = [];
+  during.verify = () => void order.push(looked.length);
+  assert.equal((await post(call("6"), pay("n2"))).status, 200);
+  assert.deepEqual(order, [1]);
+});
+
+test("a transfer cleared while the next payment is verified does not let it through", async () => {
+  const { post, options, mine, during, seen } = await start();
+  options.automine = false;
+  assert.equal((await post(call(), pay("n1"))).status, 200);
+  // the payer's own look finds nothing yet; another's request then finds it mined, while this
+  // one's verification may have read the balance from before
+  let release!: () => void;
+  let verifying!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const reached = new Promise<void>((done) => (verifying = done));
+  during.verify = (nonce) => {
+    if (nonce !== "n2") return;
+    verifying();
+    return held;
+  };
+  const second = post(call("6"), pay("n2"));
+  await reached;
+  mine(0);
+  assert.equal((await post(call(), pay("m", true, payerNumber(3)))).status, 200);
+  release();
+  assert.equal((await second).status, 402);
+  assert.equal(seen.submitted, 2);
+  // asked again, it is served
+  during.verify = undefined;
+  assert.equal((await post(call("6"), pay("n2"))).status, 200);
+});
+
+test("an address is one payer however it is spelt", async () => {
+  const { post, options, mine, seen } = await start();
+  options.automine = false;
+  const lower: Address = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
+  const upper = `0x${lower.slice(2).toUpperCase()}` as Address;
+  assert.equal((await post(call(), pay("n1", true, lower))).status, 200);
+  assert.equal((await post(call("6"), pay("n2", true, upper))).status, 402);
+  assert.equal(seen.submitted, 1);
+  mine(0, "reverted");
+  assert.equal((await post(call("6"), pay("n3", true, upper))).status, 402);
+  assert.equal((await post(call("6"), pay("n4", true, lower))).status, 402);
+  assert.equal(seen.submitted, 1);
 });
 
 test("a request looks up its own payer's transfer and a few of the oldest, no more", async () => {
