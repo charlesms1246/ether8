@@ -166,7 +166,7 @@ function randomNonce(): bigint {
   return BigInt(bytesToHex(bytes));
 }
 
-function domain(chainId: number, hook: Address) {
+export function domain(chainId: number, hook: Address) {
   return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hook } as const;
 }
 
@@ -361,6 +361,16 @@ export type SettleParams = {
   record: Record;
 };
 
+/** The typed data a buyer or a provider signs for a receipt of an order (EIP-712, the hook's domain). */
+export function receiptTypedData(chainId: number, hook: Address, orderId: Hex, requestHash: Hex, responseHash: Hex) {
+  return {
+    domain: domain(chainId, hook),
+    types: receiptTypes,
+    primaryType: "Receipt",
+    message: { orderId, requestHash, responseHash },
+  } as const;
+}
+
 /** The buyer's (or provider's) signature on a receipt for an order. */
 export async function signReceipt(
   params: Omit<SettleParams, "rpcUrl"> & { responseHash: Hex },
@@ -469,7 +479,7 @@ export async function refund(params: SettleParams): Promise<Hex> {
 }
 
 /** viem encodes `uint40` from a number. */
-function toTuple(r: Record) {
+export function toTuple(r: Record) {
   return { ...r, price: Number(r.price), fee: Number(r.fee) };
 }
 
