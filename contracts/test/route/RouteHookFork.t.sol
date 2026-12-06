@@ -12,6 +12,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {HookMiner} from "@uniswap/v4-hooks/utils/HookMiner.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {AliasManager} from "../../src/AliasManager.sol";
+import {IFeatured} from "../../src/interfaces/IFeatured.sol";
 import {OrganicRanker} from "../../src/OrganicRanker.sol";
 import {ProviderBook} from "../../src/ProviderBook.sol";
 import {ScoreBook} from "../../src/ScoreBook.sol";
@@ -92,6 +93,7 @@ contract RouteHookForkTest is Test {
             AliasManager(vm.envAddress("ETHER8_ALIAS_MANAGER")),
             scores,
             ranker,
+            IFeatured(address(0)),
             tickets,
             address(this),
             address(this)
@@ -105,6 +107,7 @@ contract RouteHookForkTest is Test {
             AliasManager(vm.envAddress("ETHER8_ALIAS_MANAGER")),
             scores,
             ranker,
+            IFeatured(address(0)),
             tickets,
             address(this),
             address(this)

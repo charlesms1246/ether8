@@ -609,7 +609,7 @@ contract RouteHookTest is RouteBase {
         vm.expectRevert(RouteHook.AlreadySynced.selector);
         hook.sync(INTENT);
         _nextEpoch();
-        vm.expectRevert(RouteHook.NotPublished.selector);
+        vm.expectRevert(RouteSync.NotPublished.selector);
         hook.sync(INTENT);
         // until then the last snapshot applies
         _buy(buyer);

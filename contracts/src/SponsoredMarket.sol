@@ -5,6 +5,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {AuctionParameters, IAuction, IAuctionFactory, IEligibilityHook} from "./interfaces/ICca.sol";
+import {IFeatured} from "./interfaces/IFeatured.sol";
 import {OrganicRanker} from "./OrganicRanker.sol";
 import {ProviderBook} from "./ProviderBook.sol";
 import {RoutingUnits} from "./RoutingUnits.sol";
@@ -17,7 +18,7 @@ import {Weights} from "./Weights.sol";
 ///         the proceeds.
 /// @dev Opening an auction is the owner's: the block schedule depends on block times, which only
 ///      it estimates. Awarding and sweeping are open to anyone and follow from the chain alone.
-contract SponsoredMarket is Ownable {
+contract SponsoredMarket is IFeatured, Ownable {
     using SafeERC20 for IERC20;
 
     /// @notice The terms of one auction.
@@ -43,6 +44,10 @@ contract SponsoredMarket is Ownable {
     string public constant RULE_VERSION = "sponsored-v1";
     /// @dev The auction counts its issuance schedule in these parts.
     uint256 internal constant MPS = 1e7;
+    /// @dev A bid commits at least this part of the cap, so a provider's cap is at most this many
+    ///      bids. Each costs about 155k gas to exit and claim before the award, work the keeper
+    ///      spreads over its transactions: about 50M gas for 32 providers at their caps.
+    uint256 internal constant MAX_BIDS_PER_CAP = 10;
     /// @dev The slot time of the chain, to place blocks against epochs. Missed slots only add time.
     uint256 internal constant SECONDS_PER_BLOCK = 12;
 
@@ -60,6 +65,8 @@ contract SponsoredMarket is Ownable {
 
     /// @notice The sale of an intent's units for the epoch they route.
     mapping(bytes32 intent => mapping(uint64 epoch => Sale)) public sales;
+    /// @notice The last epoch `featured.<intent>` was written for.
+    mapping(bytes32 intent => uint64) public awardedEpoch;
 
     event Opened(bytes32 indexed intent, uint64 indexed epoch, address auction, address units);
     event Swept(address indexed auction, uint256 toProbers, uint256 toRebate);
@@ -68,8 +75,10 @@ contract SponsoredMarket is Ownable {
     error NoSale();
     error ScoresNotReady();
     error InvalidSchedule();
+    error InvalidTerms();
     error TooEarly();
     error InvalidShare();
+    error NotAwarded();
     error ClaimsPending(uint256 unclaimed);
 
     constructor(
@@ -108,6 +117,7 @@ contract SponsoredMarket is Ownable {
         bytes32 key = keccak256(bytes(intent));
         Sale storage sale = sales[key][epoch + 1];
         if (sale.auction != address(0)) revert AlreadyOpen();
+        if (uint256(terms.minBid) * MAX_BIDS_PER_CAP < terms.cap) revert InvalidTerms();
         _checkSchedule((epoch + 1) * SCORES.EPOCH_SECONDS(), endBlock, claimBlock);
 
         RoutingUnits units = new RoutingUnits(SCORES, intent, (epoch + 1) * SCORES.EPOCH_SECONDS(), terms.units);
@@ -126,21 +136,20 @@ contract SponsoredMarket is Ownable {
     ///         it gets no new `featured.` title.
     function award(string calldata intent) external {
         uint64 epoch = _scoredEpoch();
-        Sale memory sale = sales[keccak256(bytes(intent))][epoch];
+        bytes32 key = keccak256(bytes(intent));
+        Sale memory sale = sales[key][epoch];
         if (sale.auction == address(0)) revert NoSale();
         if (block.number < IAuction(sale.auction).claimBlock()) revert TooEarly();
 
         IAuction(sale.auction).checkpoint();
-        if (IAuction(sale.auction).isGraduated()) {
-            _requireClaimed(sale);
-            (address[] memory holders, uint32[] memory shares) = holdings(intent, epoch);
-            if (holders.length != 0) {
-                AWARDER.feature(intent, holders, shares, "sponsored", RULE_VERSION, true);
-                return;
-            }
-        }
+        if (IAuction(sale.auction).isGraduated()) _requireClaimed(sale);
+        awardedEpoch[key] = epoch;
 
-        (address[] memory providers, uint32[] memory weights) = RANKER.rank(intent, epoch - 1);
+        (bool sold, address[] memory providers, uint32[] memory weights) = featured(intent);
+        if (sold) {
+            AWARDER.feature(intent, providers, weights, "sponsored", RULE_VERSION, true);
+            return;
+        }
         if (providers.length == 0) {
             AWARDER.clearFeatured(intent);
             return;
@@ -151,6 +160,23 @@ contract SponsoredMarket is Ownable {
             claimed = claimed && status == ProviderBook.Status.Claimed;
         }
         AWARDER.feature(intent, providers, weights, "organic", RANKER.ruleVersion(), claimed);
+    }
+
+    /// @notice What the current epoch's `featured.<intent>` was written from, once awarded: the
+    ///         unit holders' weights if `sold`, otherwise the score ranking.
+    function featured(string calldata intent)
+        public
+        view
+        returns (bool sold, address[] memory providers, uint32[] memory weights)
+    {
+        uint64 epoch = SCORES.currentEpoch();
+        bytes32 key = keccak256(bytes(intent));
+        if (awardedEpoch[key] != epoch) revert NotAwarded();
+        if (IAuction(sales[key][epoch].auction).isGraduated()) {
+            (providers, weights) = holdings(intent, epoch);
+            if (providers.length != 0) return (true, providers, weights);
+        }
+        (providers, weights) = RANKER.rank(intent, epoch - 1);
     }
 
     /// @notice The weights, in basis points and largest first, that the units of `epoch` give. Equal

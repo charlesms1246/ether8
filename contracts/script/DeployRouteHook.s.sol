@@ -7,12 +7,14 @@ import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {HookMiner} from "@uniswap/v4-hooks/utils/HookMiner.sol";
 import {AliasManager} from "../src/AliasManager.sol";
+import {IFeatured} from "../src/interfaces/IFeatured.sol";
 import {OrganicRanker} from "../src/OrganicRanker.sol";
 import {ScoreBook} from "../src/ScoreBook.sol";
 import {RouteHook} from "../src/route/RouteHook.sol";
 import {TicketFactory} from "../src/route/Ticket.sol";
 
-/// @notice Deploys RouteHook (M5, organic mode) on Sepolia and opens the `swap-eth-usd` pool:
+/// @notice Deploys RouteHook on Sepolia and opens the `swap-eth-usd` pool, and its sponsored pool
+///         when `SPONSORED_MARKET` is set:
 ///         forge build && forge script script/DeployRouteHook.s.sol:DeployRouteHook \
 ///           --rpc-url sepolia --broadcast --slow --skip-simulation
 /// @dev Steps: the `RouteSync` library through the CREATE2 deployer (a fixed salt, so a rerun
@@ -63,6 +65,12 @@ contract DeployRouteHook is Script {
         hook = _deployHook(library_, _args(tickets, deployer));
         hook.setRule(INTENT, PRICE, FEE, DELIVERY_WINDOW, CHALLENGE_WINDOW, PROVIDER_BOND, MAX_REQUEST_BYTES);
         hook.createPool(INTENT);
+        // with a sponsored market, also the pool that routes `featured.<intent>`
+        if (address(hook.MARKET()) != address(0)) {
+            string memory featured = string.concat("featured.", INTENT);
+            hook.setRule(featured, PRICE, FEE, DELIVERY_WINDOW, CHALLENGE_WINDOW, PROVIDER_BOND, MAX_REQUEST_BYTES);
+            hook.createPool(featured);
+        }
         vm.stopBroadcast();
 
         console.log("RouteSync     ", library_);
@@ -86,6 +94,7 @@ contract DeployRouteHook is Script {
             AliasManager(vm.envAddress("ETHER8_ALIAS_MANAGER")),
             ScoreBook(vm.envAddress("SCOREBOOK_ADDRESS")),
             OrganicRanker(vm.envAddress("ORGANIC_RANKER_ADDRESS")),
+            IFeatured(vm.envOr("SPONSORED_MARKET", address(0))),
             tickets,
             deployer,
             deployer

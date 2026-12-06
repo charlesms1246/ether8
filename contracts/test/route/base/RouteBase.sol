@@ -15,6 +15,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {HookMiner} from "@uniswap/v4-hooks/utils/HookMiner.sol";
 import {AliasManager} from "../../../src/AliasManager.sol";
+import {IFeatured} from "../../../src/interfaces/IFeatured.sol";
 import {OrganicRanker} from "../../../src/OrganicRanker.sol";
 import {ProviderBook} from "../../../src/ProviderBook.sol";
 import {ScoreBook} from "../../../src/ScoreBook.sol";
@@ -65,6 +66,38 @@ contract MockScores {
     function eligible(address provider, string calldata, uint64) external view returns (bool) {
         return !blocked[provider];
     }
+
+    /// @dev Every score is full unless one is set.
+    mapping(address provider => uint16) internal _scores;
+
+    function setScore(address provider, uint16 score) external {
+        _scores[provider] = score;
+    }
+
+    function scoreOf(address provider, uint64) external view returns (uint16, bool) {
+        uint16 score = _scores[provider];
+        return (score == 0 ? 10_000 : score, true);
+    }
+}
+
+contract MockMarket {
+    mapping(bytes32 intent => uint64) public awardedEpoch;
+    bool internal _sold;
+    address[] internal _providers;
+    uint32[] internal _weights;
+
+    function award(bytes32 intent, uint64 epoch, bool sold, address[] memory providers, uint32[] memory weights)
+        external
+    {
+        awardedEpoch[intent] = epoch;
+        _sold = sold;
+        _providers = providers;
+        _weights = weights;
+    }
+
+    function featured(string calldata) external view returns (bool, address[] memory, uint32[] memory) {
+        return (_sold, _providers, _weights);
+    }
 }
 
 contract MockRanker {
@@ -98,7 +131,9 @@ contract TestUSDC is ERC20 {
 /// @dev A local PoolManager, the hook at a mined address, one intent and helpers to buy and
 ///      settle orders.
 abstract contract RouteBase is Test {
-    string internal constant INTENT = "swap-eth-usd";
+    /// @dev The pool's name: the intent, or `featured.<intent>` for a sponsored pool.
+    string internal INTENT = "swap-eth-usd";
+    string internal constant BASE_INTENT = "swap-eth-usd";
     uint40 internal constant PRICE = 1_000_000;
     uint40 internal constant FEE = 10_000;
     uint32 internal constant DELIVERY = 1 hours;
@@ -118,7 +153,8 @@ abstract contract RouteBase is Test {
     MockRanker internal ranker;
     RouteHook internal hook;
     PoolKey internal key;
-    bytes32 internal intentKey = keccak256(bytes(INTENT));
+    bytes32 internal intentKey;
+    MockMarket internal market;
     bytes32 internal node;
     address internal governance = makeAddr("governance");
     address internal treasury = makeAddr("treasury");
@@ -140,6 +176,8 @@ abstract contract RouteBase is Test {
         providerBook = new MockProviders();
         scores = new MockScores(address(providerBook));
         ranker = new MockRanker();
+        market = new MockMarket();
+        intentKey = keccak256(bytes(INTENT));
         TicketFactory tickets = new TicketFactory();
 
         bytes memory args = abi.encode(
@@ -148,6 +186,7 @@ abstract contract RouteBase is Test {
             AliasManager(address(aliases)),
             ScoreBook(address(scores)),
             OrganicRanker(address(ranker)),
+            IFeatured(address(market)),
             tickets,
             governance,
             treasury
@@ -159,13 +198,15 @@ abstract contract RouteBase is Test {
             AliasManager(address(aliases)),
             ScoreBook(address(scores)),
             OrganicRanker(address(ranker)),
+            IFeatured(address(market)),
             tickets,
             governance,
             treasury
         );
         assertEq(address(hook), mined);
 
-        node = keccak256(abi.encode(keccak256(abi.encode(aliases.ROOT_NODE(), intentKey)), keccak256("best")));
+        bytes32 intentNode = keccak256(abi.encode(aliases.ROOT_NODE(), keccak256(bytes(BASE_INTENT))));
+        node = keccak256(abi.encode(intentNode, keccak256(bytes(_sponsored() ? "featured" : "best"))));
         aliases.reserve(node);
         vm.startPrank(governance);
         hook.setRule(INTENT, PRICE, FEE, DELIVERY, CHALLENGE, BOND, MAX_REQUEST);
@@ -204,9 +245,15 @@ abstract contract RouteBase is Test {
         vm.warp((uint256(_epoch()) + 1) * 1 days + 1);
     }
 
-    /// @dev Publish a ranking for the current epoch and take the snapshot.
+    function _sponsored() internal view returns (bool) {
+        return keccak256(bytes(INTENT)) != keccak256(bytes(BASE_INTENT));
+    }
+
+    /// @dev Publish a ranking, or for a sponsored pool sold units, for the current epoch and take
+    ///      the snapshot.
     function _publishAndSync(address[] memory ranked, uint32[] memory weights) internal {
-        ranker.publish(intentKey, _epoch(), ranked, weights);
+        if (_sponsored()) market.award(keccak256(bytes(BASE_INTENT)), _epoch(), true, ranked, weights);
+        else ranker.publish(intentKey, _epoch(), ranked, weights);
         hook.sync(INTENT);
     }
 

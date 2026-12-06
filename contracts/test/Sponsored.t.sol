@@ -2,7 +2,13 @@
 pragma solidity 0.8.25;
 
 import {console} from "forge-std/console.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {HookMiner} from "@uniswap/v4-hooks/utils/HookMiner.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {RouteHook} from "../src/route/RouteHook.sol";
+import {TicketFactory} from "../src/route/Ticket.sol";
 import {RoutingUnits} from "../src/RoutingUnits.sol";
 import {SponsoredMarket} from "../src/SponsoredMarket.sol";
 import {TitleAwarder} from "../src/TitleAwarder.sol";
@@ -106,6 +112,17 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
         assertEq(_addr(FEATURED), alpha);
     }
 
+    /// @dev Tiny bids would make the claims an award waits for arbitrarily many.
+    function test_theMinimumBidIsATenthOfTheCapOrMore() public {
+        _round(genesis + 3, address(0));
+        _goTo(genesis + 4, 10);
+        SponsoredMarket.Terms memory terms = _terms(1e6);
+        terms.minBid = 1e6 - 1;
+        vm.prank(operator);
+        vm.expectRevert(SponsoredMarket.InvalidTerms.selector);
+        s.market.open(INTENT, terms, uint64(block.number + 10), uint64(block.number + 12));
+    }
+
     function test_theScheduleMustFitTheEpochs() public {
         _round(genesis + 3, address(0));
         _goTo(genesis + 4, 10);
@@ -132,13 +149,77 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
         _expectRejected(abi.encodeWithSignature("NotLiveProvider(address)", beta));
         _bid(beta, "m4-alpha", 1e6);
 
-        _expectRejected(abi.encodeWithSignature("BidTooSmall(uint128,uint128)", 99_999, 100_000));
-        _bid(alpha, "m4-alpha", 99_999);
+        _expectRejected(abi.encodeWithSignature("BidTooSmall(uint128,uint128)", 999_999, 1e6));
+        _bid(alpha, "m4-alpha", 999_999);
 
-        _expectRejected(abi.encodeWithSignature("CapExceeded(uint256,uint256)", 100e6 + 1, 100e6));
-        _bid(alpha, "m4-alpha", 100e6 + 1);
+        _expectRejected(abi.encodeWithSignature("CapExceeded(uint256,uint256)", 10e6 + 1, 10e6));
+        _bid(alpha, "m4-alpha", 10e6 + 1);
 
         _bid(alpha, "m4-alpha", 1e6);
+    }
+
+    /// @dev The router's sponsored pool, against the real market and books.
+    function test_theSponsoredPoolWeighsUnitsTimesScore() public {
+        string memory pool = string.concat("featured.", INTENT);
+        RouteHook router = _router();
+        router.setRule(pool, 10_000, 1000, 120, 600, 100_000, 1024);
+        router.createPool(pool);
+
+        _openAfterScores();
+        _bid(alpha, "m4-alpha", 6e6);
+        _bid(beta, "m4-beta", 3e6);
+        _claim(2);
+        _optIn(router, pool, alpha);
+        _optIn(router, pool, beta);
+        _round(sale, address(0));
+        _publish(sale + 1);
+
+        vm.expectRevert(bytes4(keccak256("NotPublished()")));
+        router.sync(pool);
+        s.market.award(INTENT);
+        router.sync(pool);
+
+        (,,,, address[] memory members, uint256[] memory weights,,) = router.routing(pool);
+        assertEq(members.length, 2);
+        assertEq(members[0], alpha);
+        assertEq(members[1], beta);
+        (, uint32[] memory units) = s.market.holdings(INTENT, sale + 1);
+        (uint16 a,) = r.scores.scoreOf(alpha, sale);
+        (uint16 b,) = r.scores.scoreOf(beta, sale);
+        uint256 first = uint256(units[0]) * a;
+        uint256 second = uint256(units[1]) * b;
+        assertApproxEqAbs(weights[0], 10_000 * first / (first + second), 1);
+        assertEq(weights[0] + weights[1], 10_000);
+    }
+
+    function _router() internal returns (RouteHook router) {
+        bytes memory args = abi.encode(
+            IPoolManager(vm.envAddress("V4_POOL_MANAGER")),
+            Currency.wrap(c.usdc),
+            t.aliases,
+            r.scores,
+            r.ranker,
+            s.market,
+            new TicketFactory(),
+            address(this),
+            address(this)
+        );
+        uint160 flags = Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG
+            | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG | Hooks.BEFORE_DONATE_FLAG;
+        (, bytes32 salt) = HookMiner.find(address(this), flags, type(RouteHook).creationCode, args);
+        bytes memory code = abi.encodePacked(type(RouteHook).creationCode, args);
+        assembly {
+            router := create2(0, add(code, 32), mload(code), salt)
+        }
+        assertTrue(address(router) != address(0));
+    }
+
+    function _optIn(RouteHook router, string memory pool, address provider) internal {
+        deal(c.usdc, provider, 1e6);
+        vm.startPrank(provider);
+        usdc.approve(address(router), 1e6);
+        router.optIn(pool, 1);
+        vm.stopPrank();
     }
 
     function test_unsoldUnitsLeaveTheScoreRankingFeatured() public {
@@ -251,8 +332,8 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
             floorPrice: FLOOR_PRICE,
             tickSpacing: TICK,
             requiredRaised: requiredRaised,
-            cap: 100e6,
-            minBid: 100_000,
+            cap: 10e6,
+            minBid: 1e6,
             probationEpochs: 1
         });
     }
