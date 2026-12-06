@@ -10,8 +10,13 @@ const agentRewrites = (process.env.AGENTS_ORIGINS ?? "")
     if (!/^[a-z0-9-]+$/.test(label) || !origin?.startsWith("https://")) {
       throw new Error(`AGENTS_ORIGINS: expected <label>=https://<origin>, got "${pair}"`);
     }
-    return { source: `/agents/${label}/mcp`, destination: `${origin}/agents/${label}/mcp` };
-  });
+    return [
+      { source: `/agents/${label}/mcp`, destination: `${origin}/agents/${label}/mcp` },
+      // routed-order deliveries (M5): a buyer fetches /agents/<label>/orders/<orderId>
+      { source: `/agents/${label}/orders/:order(0x[0-9a-fA-F]{64})`, destination: `${origin}/agents/${label}/orders/:order` },
+    ];
+  })
+  .flat();
 
 // Applied to every route. The CSP only forbids framing and <base>; script-src is left open
 // because Next's runtime bootstraps with inline scripts.
