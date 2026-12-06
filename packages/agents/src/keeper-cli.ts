@@ -1,5 +1,6 @@
 // One keeper run, made to be scheduled once an epoch:  INTENTS=swap-eth-usd npm run keeper
-// It closes what is due, publishes every intent, and exits: 1 if any of that is left undone.
+// It closes what is due, publishes every intent, syncs each into ROUTE_HOOK when that is set, and
+// exits: 1 if any of that is left undone.
 import { setTimeout as delay } from "node:timers/promises";
 import { createPublicClient, http, keccak256, parseAbi, toHex, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -40,6 +41,14 @@ const account = privateKeyToAccount((key.startsWith("0x") ? key : `0x${key}`) as
 const intents = env("INTENTS").split(",");
 const scoreBook = env("SCOREBOOK_ADDRESS") as Address;
 const ranker = env("ORGANIC_RANKER_ADDRESS") as Address;
+const routeHook = process.env.ROUTE_HOOK as Address | undefined;
+const hookAbi = parseAbi([
+  "function sync(string intent)",
+  "error AlreadySynced()",
+  "error NotPublished()",
+  "error UnknownIntent()",
+  "error NoRule()",
+]);
 const transport = http(env("SEPOLIA_RPC_URL"));
 const client = createPublicClient({ chain: sepolia, transport, ccipRead: false });
 const send = contractSender(client, transport, sepolia, account);
@@ -64,6 +73,11 @@ const chain: KeeperChain = {
   publish: async (intent) => {
     await send({ address: ranker, abi: rankerAbi, functionName: "close", args: [intent] });
   },
+  sync: routeHook
+    ? async (intent) => {
+        await send({ address: routeHook, abi: hookAbi, functionName: "sync", args: [intent] });
+      }
+    : undefined,
 };
 
 // by this machine's clock, so that a run started on the boundary does not settle for the old epoch
@@ -79,6 +93,7 @@ const done = await run(chain, intents, {
     if (!result) return console.error(error instanceof Error ? error.message : error);
     for (const closed of result.closed) console.log(`closed ${closed}`);
     for (const intent of result.published) console.log(`published ${intent}`);
+    for (const intent of result.synced) console.log(`synced ${intent}`);
     for (const { intent, error } of result.failed) console.error(`${intent}: ${error}`);
   },
 });

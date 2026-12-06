@@ -12,9 +12,11 @@ import type { Sample } from "./measure.ts";
 //   probers        m/44'/60'/1'/0/<slot>             one per prober
 //   funding pool   m/44'/60'/2'/0/0                  never a registered prober's own key
 //   probe payers   m/44'/60'/<100 + slot>'/0/<n>     n = epoch * MAX_CALLS_PER_EPOCH + call
+//   relayer        m/44'/60'/4'/0/0                  sends the local order watcher's transactions
 export const PROVIDER_ACCOUNT = 0;
 export const PROBER_ACCOUNT = 1;
 export const POOL_ACCOUNT = 2;
+export const RELAYER_ACCOUNT = 4;
 export const PAYER_ACCOUNT_BASE = 100;
 export const MAX_CALLS_PER_EPOCH = 128;
 

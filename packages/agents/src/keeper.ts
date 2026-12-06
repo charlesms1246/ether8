@@ -1,5 +1,6 @@
-// The keeper closes each epoch's scores in order, then publishes each intent's ranking. Both calls
-// are permissionless and refuse to run twice, so a tick can be repeated, or raced by anyone.
+// The keeper closes each epoch's scores in order, then publishes each intent's ranking and, once
+// there is a route hook, has the hook take its snapshot of it. The calls are permissionless and
+// refuse to run twice, so a tick can be repeated, or raced by anyone.
 import { BaseError, ContractFunctionRevertedError } from "viem";
 
 export type KeeperChain = {
@@ -12,13 +13,17 @@ export type KeeperChain = {
   /** The epoch in which the intent's ranking was last published. */
   publishedEpoch(intent: string): Promise<bigint>;
   publish(intent: string): Promise<void>;
+  /** The route hook's snapshot of a published ranking; absent while there is no hook. */
+  sync?(intent: string): Promise<void>;
 };
 
 export type Tick = {
   closed: bigint[];
   published: string[];
+  synced: string[];
   failed: { intent: string; error: string }[];
-  /** The chain's epoch once the previous one is closed and every intent is published for it. */
+  /** The chain's epoch once the previous one is closed and every intent is published and synced
+   *  for it. */
   done?: bigint;
 };
 
@@ -52,21 +57,33 @@ async function catchUp(chain: KeeperChain, closed: bigint[]) {
 }
 
 export async function tick(chain: KeeperChain, intents: readonly string[]): Promise<Tick> {
-  const result: Tick = { closed: [], published: [], failed: [] };
+  const result: Tick = { closed: [], published: [], synced: [], failed: [] };
   await catchUp(chain, result.closed);
   const current = await chain.currentEpoch();
   // A ranking is made from the previous epoch's scores.
   if ((await chain.lastClosed()) < current - 1n) return result;
   let waiting = false;
+  /** Make a call that someone else may have made already. */
+  const once = async (call: () => Promise<void>, already: string, done: () => void) => {
+    try {
+      await call();
+      done();
+    } catch (error) {
+      if (revertName(error) !== already) throw error;
+    }
+  };
   for (const intent of intents) {
     try {
-      if ((await chain.publishedEpoch(intent)) === current) continue;
-      await chain.publish(intent);
-      result.published.push(intent);
+      if ((await chain.publishedEpoch(intent)) !== current) {
+        await once(() => chain.publish(intent), "AlreadyPublished", () => result.published.push(intent));
+      }
+      if (chain.sync) {
+        await once(() => chain.sync!(intent), "AlreadySynced", () => result.synced.push(intent));
+      }
     } catch (error) {
       const name = revertName(error);
-      if (name === "AlreadyPublished") continue;
-      if (name === "ScoresNotReady") {
+      // the node that simulated the call has not caught up: next tick
+      if (name === "ScoresNotReady" || name === "NotPublished") {
         waiting = true;
         continue;
       }
