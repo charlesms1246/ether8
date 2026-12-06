@@ -10,6 +10,9 @@ import {ProviderBook} from "./ProviderBook.sol";
 /// not reveal loses part of its bond. So does one that reveals far from the median, but only when
 /// most reveals agree with the median; otherwise there is no score and nobody is judged.
 ///
+/// A drawn prober that does not even commit, when most of its draw did, is left out of the draws for
+/// a while. Epochs that nobody was drawn for are skipped when the closes have fallen behind.
+///
 /// The assignment for epoch `e` is drawn when epoch `e-2` closes, from a seed made of that epoch's
 /// revealed salts and the hash of a block fixed by its first reveal. Who can be drawn is settled
 /// before that seed can be known: joining and leaving both take effect `JOIN_DELAY` epochs later,
@@ -56,6 +59,8 @@ contract ScoreBook {
         address account;
         uint32 joined;
         uint32 exited;
+        /// @dev The first epoch it can be drawn for again after missing a commit.
+        uint32 benched;
     }
 
     struct Assignment {
@@ -99,6 +104,8 @@ contract ScoreBook {
     uint256 internal constant JOIN_DELAY = 3;
     /// @dev A bond stays this many epochs after the last one its prober can have been drawn for.
     uint256 internal constant UNBONDING = 2;
+    /// @dev How many draws a prober that did not commit is left out of.
+    uint64 internal constant BENCH = 6;
     /// @dev The bytes 0 to 31, from the lowest up.
     uint256 private constant IDENTITY = 0x1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100;
     /// @dev EIP-2935 block hash history.
@@ -117,8 +124,10 @@ contract ScoreBook {
     uint96 public immutable minProberBond;
     uint96 public immutable SLASH_AMOUNT;
 
-    /// @notice The last closed epoch.
+    /// @notice The last closed epoch, or the last one skipped.
     uint64 public lastClosed;
+    /// @dev No seed is kept for the epochs before this one: they were skipped.
+    uint64 internal _resumedAt;
     /// @notice Slashed bonds held for prober rewards.
     uint256 public rewardPool;
 
@@ -153,6 +162,9 @@ contract ScoreBook {
     );
     event Closed(uint64 indexed epoch, bytes32 seed);
     event SeedDegraded(uint64 indexed epoch);
+    event Skipped(uint64 indexed from, uint64 to);
+    /// @notice `prober` did not commit for `provider` in `epoch` and is not drawn before `until`.
+    event Benched(uint64 indexed epoch, address indexed provider, address indexed prober, uint64 until);
 
     error InvalidParams();
     error BondTooLow();
@@ -209,7 +221,7 @@ contract ScoreBook {
             uint256 i;
             while (i < MAX_PROBERS && probers[i].account != address(0)) ++i;
             if (i == MAX_PROBERS) revert Full();
-            probers[i] = Prober(msg.sender, uint32(currentEpoch()), 0);
+            probers[i] = Prober(msg.sender, uint32(currentEpoch()), 0, 0);
             _indexOf[msg.sender] = i + 1;
         } else if (probers[index - 1].exited != 0) {
             revert Leaving();
@@ -309,7 +321,8 @@ contract ScoreBook {
     // Close
 
     /// @notice Score `epoch`, slash, fix its seed and draw the probers of `epoch + 2`. Anyone may
-    ///         call it, once the reveal window is over and in epoch order.
+    ///         call it, once the reveal window is over and in epoch order. Far behind, it also
+    ///         moves `lastClosed` past the epochs that nobody was drawn for.
     function close(uint64 epoch) external {
         if (epoch != lastClosed + 1) revert NotNext(lastClosed + 1);
         if (block.timestamp < revealDeadline(epoch)) revert TooEarly();
@@ -326,6 +339,7 @@ contract ScoreBook {
         if (block.timestamp < commitDeadline(epoch + 2)) _draw(epoch + 2, seed);
 
         emit Closed(epoch, seed);
+        _skip(epoch, seed);
     }
 
     // Views
@@ -363,11 +377,24 @@ contract ScoreBook {
     }
 
     function seedOf(uint64 epoch) external view returns (bytes32) {
-        if (epoch > lastClosed || epoch + RING <= lastClosed) revert NotReady();
+        if (epoch > lastClosed || epoch + RING <= lastClosed || epoch < _resumedAt) revert NotReady();
         return _seeds[epoch % RING];
     }
 
     // Internal
+
+    /// @dev Only draws can be committed to, and none reaches past `epoch + 2`. When the current
+    ///      epoch is more than three ahead, `epoch + 2` was not drawn above, so if `epoch + 1` was
+    ///      not either, nothing up to now needs judging. The next close is of `current - 2`, which
+    ///      draws the current epoch.
+    function _skip(uint64 epoch, bytes32 seed) internal {
+        uint64 resume = currentEpoch() - 3;
+        if (resume <= epoch || _draws[(epoch + 1) % RING].epoch == epoch + 1) return;
+        lastClosed = resume;
+        _resumedAt = resume;
+        _seeds[resume % RING] = seed;
+        emit Skipped(epoch + 1, resume);
+    }
 
     function _drawnProviders(uint64 epoch) internal view returns (address[] memory) {
         Draw storage drawn = _draws[epoch % RING];
@@ -440,6 +467,8 @@ contract ScoreBook {
     }
 
     /// @dev The reveals of the drawn probers. One that committed and did not reveal is slashed.
+    ///      One that did not commit is benched if most of the draw did: otherwise the provider may
+    ///      not have been measurable. Both are settled before the seed of `epoch` can be known.
     function _collect(uint64 epoch, address provider, uint256 drawn)
         internal
         returns (uint256[] memory who, Report[] memory reports)
@@ -447,19 +476,39 @@ contract ScoreBook {
         who = new uint256[](PROBERS_PER_PROVIDER);
         reports = new Report[](PROBERS_PER_PROVIDER);
         uint256 n;
+        uint256 size;
+        uint256 absent;
+        uint256 missing;
         for (uint256 i; drawn >> i != 0; ++i) {
             if (!_has(drawn, i)) continue;
+            ++size;
             Report memory report = _reports[epoch % RING][provider][i];
             if (report.epoch == epoch) {
                 who[n] = i;
                 reports[n++] = report;
             } else if (_commitments[epoch % RING][provider][i].epoch == epoch) {
                 _slash(epoch, provider, i, Offence.NoReveal);
+            } else {
+                absent |= _bit(i);
+                ++missing;
             }
         }
+        if (missing * 2 < size) _bench(epoch, provider, absent);
         assembly ("memory-safe") {
             mstore(who, n)
             mstore(reports, n)
+        }
+    }
+
+    /// @dev From the draw this close makes, for `BENCH` epochs.
+    function _bench(uint64 epoch, address provider, uint256 absent) internal {
+        uint64 until = epoch + 2 + BENCH;
+        for (uint256 i; absent >> i != 0; ++i) {
+            if (!_has(absent, i)) continue;
+            // an epoch number is far below 2^32
+            // forge-lint: disable-next-line(unsafe-typecast)
+            probers[i].benched = uint32(until);
+            emit Benched(epoch, provider, probers[i].account, until);
         }
     }
 
@@ -531,7 +580,7 @@ contract ScoreBook {
         for (uint256 i; i < MAX_PROBERS; ++i) {
             Prober memory p = probers[i];
             if (
-                p.account == address(0) || p.joined + JOIN_DELAY > epoch
+                p.account == address(0) || p.joined + JOIN_DELAY > epoch || p.benched > epoch
                     || (p.exited != 0 && epoch >= p.exited + JOIN_DELAY)
             ) continue;
             pool[size++] = Candidate(i, p.account, PROVIDERS.clusterOf(p.account));
