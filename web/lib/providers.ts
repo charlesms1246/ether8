@@ -88,7 +88,41 @@ function registrationNames(uri: string, name: string): boolean | null {
   }
 }
 
-export async function readProviders(tree: Tree): Promise<Providers> {
+export type ProviderLabels = {
+  /** Address to claimed label; a provider that never claimed has none. */
+  labels: Map<Address, string>;
+  /** `<label>.providers.<root>` for each labelled address. */
+  names: Map<Address, string>;
+  source: string;
+};
+
+/** Labels come only from ProviderBook `Claimed` events: one bounded log scan, nothing per provider. */
+async function claimedLabels(tree: Tree, toBlock: bigint): Promise<{ labels: Map<Address, string>; source: string }> {
+  const cfg = config();
+  const labels = new Map<Address, string>();
+  if (cfg.fromBlock === null) return { labels, source: "unavailable: ETHER8_FROM_BLOCK is not configured" };
+  try {
+    const scan = await scanLogs({ address: tree.providerBook, events: [claimed], fromBlock: cfg.fromBlock, toBlock });
+    for (const log of scan.logs) labels.set(getAddress(log.args.provider as Address), String(log.args.label));
+    return { labels, source: `Claimed events from block ${scan.from} (${scan.source})` };
+  } catch (error) {
+    return { labels, source: `unavailable: ${describe(error)}` };
+  }
+}
+
+/** The cheap address-to-name map the search page needs, without the providers' records and proofs. */
+export async function readProviderLabels(tree: Tree): Promise<ProviderLabels> {
+  const { labels, source } = await claimedLabels(tree, await client().getBlockNumber());
+  const names = new Map([...labels].map(([address, label]) => [address, `${label}.providers.${tree.rootName}`] as const));
+  return { labels, names, source };
+}
+
+/**
+ * Every listed provider with its records and ENSIP-28 account verdicts. With `agents: false` the
+ * ENSIP-25 link (the record-history scan and the ERC-8004 registry reads) is skipped, for pages
+ * that need only the accounts.
+ */
+export async function readProviders(tree: Tree, { agents = true }: { agents?: boolean } = {}): Promise<Providers> {
   const c = client();
   const cfg = config();
   const chainId = CHAIN.id;
@@ -119,18 +153,7 @@ export async function readProviders(tree: Tree): Promise<Providers> {
     }),
   ]);
 
-  // Labels come only from `Claimed` events; a listed provider that never claimed has none.
-  const labels = new Map<Address, string>();
-  let labelSource = "unavailable: ETHER8_FROM_BLOCK is not configured";
-  if (cfg.fromBlock !== null) {
-    try {
-      const scan = await scanLogs({ address: tree.providerBook, events: [claimed], fromBlock: cfg.fromBlock, toBlock: block.number });
-      for (const log of scan.logs) labels.set(getAddress(log.args.provider as Address), String(log.args.label));
-      labelSource = `Claimed events from block ${scan.from} (${scan.source})`;
-    } catch (error) {
-      labelSource = `unavailable: ${describe(error)}`;
-    }
-  }
+  const { labels, source: labelSource } = await claimedLabels(tree, block.number);
 
   const providers = await Promise.all(
     addresses.map(async (address, i): Promise<Provider> => {
@@ -181,9 +204,10 @@ export async function readProviders(tree: Tree): Promise<Providers> {
       // record. Its key is found in the TextUpdated history of the name's resolver, which the
       // tree created, so the scan starts at the tree's first block and never walks the registry.
       // The scan is not filtered by recordId: it assumes one resolver per provider name.
-      const registry = cfg.identityRegistry;
+      const registry = agents ? cfg.identityRegistry : null;
       let agentId: bigint | null = null;
-      if (!registry) provider.agentNote = "ERC8004_IDENTITY_REGISTRY is not configured";
+      if (!agents) provider.agentNote = "not read on this page";
+      else if (!registry) provider.agentNote = "ERC8004_IDENTITY_REGISTRY is not configured";
       else if (cfg.fromBlock === null) provider.agentNote = "ETHER8_FROM_BLOCK is not configured, so the record history cannot be bounded";
       else {
         try {

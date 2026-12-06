@@ -8,7 +8,7 @@ import { connection } from "next/server";
 import { readAuction } from "./auction";
 import { Unavailable, attempt, describe } from "./chain";
 import { config } from "./config";
-import { readProviders } from "./providers";
+import { readProviderLabels, readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
 import { readTerminal } from "./terminal";
@@ -50,6 +50,18 @@ async function cachedProviders() {
   return readProviders(await tree());
 }
 
+async function cachedProviderAccounts() {
+  "use cache";
+  cacheLife("chain");
+  return readProviders(await tree(), { agents: false });
+}
+
+async function cachedProviderLabels() {
+  "use cache";
+  cacheLife("chain");
+  return readProviderLabels(await tree());
+}
+
 async function cachedRoute() {
   "use cache";
   cacheLife("chain");
@@ -73,6 +85,10 @@ export const liveTitles = () => attempt(cachedTitles);
 export const liveTerminal = (intent: string) => attempt(() => cachedTerminal(intent));
 export const liveScores = () => attempt(cachedScores);
 export const liveProviders = () => attempt(cachedProviders);
+/** Address to provider label and name only: what the search page needs, at the cost of one log scan. */
+/** Providers with their accounts verified but no ENSIP-25 link: the search page's chain scope. */
+export const liveProviderAccounts = () => attempt(cachedProviderAccounts);
+export const liveProviderLabels = () => attempt(cachedProviderLabels);
 export const liveRoute = () => attempt(cachedRoute);
 export const liveAuction = () => attempt(cachedAuction);
 

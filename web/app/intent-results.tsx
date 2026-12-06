@@ -8,7 +8,6 @@ import type { Address } from "viem";
 import type { Answer } from "@ether8/sdk";
 import type { Result } from "@/lib/chain";
 import { liveScores, liveTitleAnswers } from "@/lib/live";
-import type { Provider } from "@/lib/providers";
 import { type TitleRef, resultSections } from "@/lib/results";
 import { Addr, Badge, NameLink, bps, time } from "./ui";
 
@@ -89,14 +88,15 @@ export async function IntentResults({
   mainName,
   routed,
   labels,
-  providers,
+  names,
 }: {
   intent: string;
   mainName: string;
   /** The main answer's `weights`, only when it is live; null otherwise. */
   routed: Routed | null;
   labels: Map<string, string>;
-  providers: Provider[] | null;
+  /** Address to `<label>.providers.<root>`, for the providers that claimed a name. */
+  names: Map<string, string>;
 }) {
   const sections = resultSections(intent, mainName, DICTIONARY);
   const titles = sections.flatMap((s) => ("titles" in s ? s.titles : []));
@@ -163,11 +163,11 @@ export async function IntentResults({
               <>
                 <ul className="result-list">
                   {routed.map((w) => {
-                    const p = providers?.find((x) => x.address === w.address) ?? null;
+                    const name = names.get(w.address) ?? null;
                     const row = scores?.ok ? scores.value.rows.find((r) => r.provider === w.address) : null;
                     return (
                       <li key={w.address} className="result-row">
-                        {p?.name ? <NameLink name={p.name} label={short(p.name)} /> : <span className="muted">no provider name</span>}
+                        {name ? <NameLink name={name} label={short(name)} /> : <span className="muted">no provider name</span>}
                         <span className="result-what">
                           <Addr address={w.address} label={labels.get(w.address)} />
                           {row ? (

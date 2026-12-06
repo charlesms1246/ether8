@@ -3,7 +3,7 @@
 // on the empty page, as the quick cards.
 import { DICTIONARY } from "@ether8/names";
 import { CHAIN } from "@/lib/chain";
-import { liveProviders, liveTree } from "@/lib/live";
+import { liveProviderAccounts, liveTree } from "@/lib/live";
 import { type Scope, deriveScope } from "@/lib/scope";
 import { QuickCards } from "./quick-cards";
 import { ScopeFeed } from "./scope-context";
@@ -12,7 +12,7 @@ import { Unavailable } from "./ui";
 async function readScope(): Promise<Scope> {
   const tree = await liveTree();
   if (!tree.ok) return { ok: false, reason: tree.error };
-  const providers = await liveProviders();
+  const providers = await liveProviderAccounts();
   return deriveScope({
     root: tree.value.rootName,
     defaultQualifier: DICTIONARY.defaultQualifier,

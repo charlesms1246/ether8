@@ -4,8 +4,7 @@
 import { DICTIONARY, parseName } from "@ether8/names";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { liveCanonicalSearch, liveProviders, searchOnce } from "@/lib/live";
-import type { Provider } from "@/lib/providers";
+import { liveCanonicalSearch, liveProviderLabels, searchOnce } from "@/lib/live";
 import { validateQuery } from "@/lib/query";
 import type { Search } from "@/lib/search";
 import { BoardTarget } from "./board-target";
@@ -22,6 +21,9 @@ const REASONS: Record<string, string> = {
   unknown_intent: "the intent label reads as no intent in the dictionary",
   ambiguous_intent: "the intent label reads as more than one intent",
 };
+
+/** A provider's own name, as the search page knows it: its address and claimed label. */
+type ProviderRef = { address: string; label: string | null };
 
 const ROOT_SUFFIX = `.${DICTIONARY.root}`;
 const stripRoot = (name: string) => (name.endsWith(ROOT_SUFFIX) ? name.slice(0, -ROOT_SUFFIX.length) : name);
@@ -102,7 +104,7 @@ export async function Answer({ query }: { query: string }) {
   }
   const [result, providers] = await Promise.all([
     valid.canonical ? liveCanonicalSearch(valid.name) : searchOnce(query, valid.name),
-    liveProviders(),
+    liveProviderLabels(),
   ]);
   if (!result.ok) {
     return (
@@ -114,9 +116,11 @@ export async function Answer({ query }: { query: string }) {
     );
   }
   const s = result.value;
-  const labels = new Map<string, string>();
-  if (providers.ok) for (const p of providers.value.providers) if (p.label) labels.set(p.address, p.label);
-  const provider = providers.ok ? (providers.value.providers.find((p) => p.name === s.name) ?? null) : null;
+  // Labels only, from the ProviderBook's Claimed events; the full provider read stays on Explore.
+  const labels: Map<string, string> = providers.ok ? providers.value.labels : new Map();
+  const names: Map<string, string> = providers.ok ? providers.value.names : new Map();
+  const providerAddress = [...names].find(([, name]) => name === s.name)?.[0] ?? null;
+  const provider: ProviderRef | null = providerAddress ? { address: providerAddress, label: labels.get(providerAddress) ?? null } : null;
 
   // The name an agent acts on: the dictionary's reading, else the gateway's corrected name.
   const canonical = s.sdk?.name ?? null;
@@ -247,14 +251,14 @@ export async function Answer({ query }: { query: string }) {
           mainName={canonical}
           routed={live ? live.providers : null}
           labels={labels}
-          providers={providers.ok ? providers.value.providers : null}
+          names={names}
         />
       ) : null}
     </>
   );
 }
 
-function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labels: Map<string, string>; provider: Provider | null }) {
+function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labels: Map<string, string>; provider: ProviderRef | null }) {
   const r = s.records;
   const shownText = r ? Object.entries(r.text).filter(([, v]) => v !== null) : [];
   const shownData = r ? Object.entries(r.data).filter(([k, v]) => v !== null && k !== "weights") : [];
@@ -351,33 +355,15 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
                       </td>
                     </tr>
                   ) : null}
-                  {provider?.agent ? (
-                    <tr>
-                      <th scope="row" className="mono break">
-                        text {provider.agent.key}
-                      </th>
-                      <td>
-                        {provider.agent.ensError ? (
-                          <span className="muted">unavailable: {provider.agent.ensError}</span>
-                        ) : (
-                          <span className="mono">{provider.agent.ensRecord ?? "unset"}</span>
-                        )}
-                        <div className="muted small">
-                          ENSIP-25: ERC-8004 agent #{provider.agent.agentId.toString()}, ownerOf{" "}
-                          {provider.agent.owner === null
-                            ? "unavailable"
-                            : provider.agent.ownerIsProvider
-                              ? "is this provider"
-                              : "is not this provider"}
-                        </div>
-                      </td>
-                    </tr>
-                  ) : provider?.agentNote ? (
+                  {provider ? (
                     <tr>
                       <th scope="row" className="mono">
                         text agent-registration[…]
                       </th>
-                      <td className="muted">{provider.agentNote}</td>
+                      <td className="muted">
+                        The ENSIP-25 link to the provider&rsquo;s ERC-8004 registration is read on{" "}
+                        <Link href="/explore#providers">Explore</Link>.
+                      </td>
                     </tr>
                   ) : null}
                   {shownData.map(([k, v]) => (
