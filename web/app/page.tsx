@@ -1,64 +1,62 @@
+import Link from "next/link";
 import { Suspense } from "react";
+import { Answer } from "./resolution";
+import { ScopeProvider } from "./scope-context";
+import { QuickCardsLoading, ScopeLoader } from "./scope-loader";
 import { SearchForm } from "./search-form";
-import { AuctionSection } from "./sections/auction";
-import { ProvidersSection } from "./sections/providers";
-import { RouteSection } from "./sections/orders";
-import { ScoresSection } from "./sections/scores";
-import { TitlesSection } from "./sections/titles";
-import { TreeSection } from "./sections/tree";
-import { Loading, Section } from "./ui";
-
-const NAV = [
-  ["search", "Search"],
-  ["titles", "Titles"],
-  ["auction", "Auction"],
-  ["rejected", "Rejected bids"],
-  ["scores", "Scorebook"],
-  ["providers", "Providers"],
-  ["route", "Orders"],
-  ["tree", "Contracts"],
-] as const;
 
 /** A cold cache reads several contracts and log ranges; allow it time to finish. */
 export const maxDuration = 30;
 
-export default function Home() {
+// The answer is rendered in the document itself, not streamed behind a Suspense boundary: a
+// streamed boundary is revealed only by Next's inline script, so without JavaScript the card would
+// stay hidden. The route therefore blocks until the answer is read; on a client navigation the
+// search form shows its own pending state meanwhile (search-form.tsx).
+export const instant = false;
+
+export default function SearchPage({ searchParams }: PageProps<"/">) {
+  return (
+    <ScopeProvider>
+      <div className="page page-narrow search-page">
+        <WithQuery searchParams={searchParams} />
+      </div>
+    </ScopeProvider>
+  );
+}
+
+function Hero({ query }: { query: string }) {
+  return (
+    <div className={query ? "search-hero has-answer" : "search-hero"}>
+      <h1 className="sr-only">Ether8 search</h1>
+      <SearchForm defaultValue={query || undefined} key={query} />
+    </div>
+  );
+}
+
+function ConnectAgent() {
+  return (
+    <p className="connect-agent">
+      <Link href="/connect" className="pill-button wide">
+        Connect to agent
+      </Link>
+    </p>
+  );
+}
+
+async function WithQuery({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const raw = (await searchParams).q;
+  const query = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
   return (
     <>
-      <nav aria-label="Sections" className="nav">
-        <ul>
-          {NAV.map(([id, label]) => (
-            <li key={id}>
-              <a href={`#${id}`}>{label}</a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <Section
-        id="search"
-        title="Search is resolution"
-        intro="Type a name such as best.swap-eth-usd, cheapest.swap-eth-usd or a misspelling. It is resolved through the ENS Universal Resolver with CCIP-Read on, exactly as an agent would."
-      >
-        <SearchForm />
-      </Section>
-      <Suspense fallback={<Loading what="titles" />}>
-        <TitlesSection />
+      <Hero query={query} />
+      <div aria-live="polite">
+        {query ? <Answer query={query} /> : null}
+      </div>
+      {/* The chain selector and Ask read the scope on every page; the cards only show before a search. */}
+      <Suspense fallback={query ? null : <QuickCardsLoading />}>
+        <ScopeLoader cards={!query} />
       </Suspense>
-      <Suspense fallback={<Loading what="the auction" />}>
-        <AuctionSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="the scorebook" />}>
-        <ScoresSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="providers" />}>
-        <ProvidersSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="RouteHook orders" />}>
-        <RouteSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="the contract tree" />}>
-        <TreeSection />
-      </Suspense>
+      <ConnectAgent />
     </>
   );
 }

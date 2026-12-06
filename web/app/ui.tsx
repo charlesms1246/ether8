@@ -4,10 +4,24 @@ import type { ReactNode } from "react";
 import { formatUnits } from "viem";
 import { EXPLORER } from "@/lib/chain";
 
-export function Section({ id, title, intro, children }: { id: string; title: string; intro?: ReactNode; children: ReactNode }) {
+export function Section({
+  id,
+  title,
+  intro,
+  level = 2,
+  children,
+}: {
+  id: string;
+  title: string;
+  intro?: ReactNode;
+  /** The heading level: 2 on a page, 3 inside the answer card's Details. */
+  level?: 2 | 3;
+  children: ReactNode;
+}) {
+  const H = level === 3 ? "h3" : "h2";
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="section">
-      <h2 id={`${id}-title`}>{title}</h2>
+      <H id={`${id}-title`}>{title}</H>
       {intro ? <p className="intro">{intro}</p> : null}
       {children}
     </section>
@@ -63,10 +77,10 @@ export function Block({ n }: { n: bigint | number }) {
   );
 }
 
-export function NameLink({ name }: { name: string }) {
+export function NameLink({ name, label }: { name: string; /** Shown instead of the full name. */ label?: string }) {
   return (
-    <Link className="mono" href={`/name?q=${encodeURIComponent(name)}`}>
-      {name}
+    <Link className="mono" href={`/?q=${encodeURIComponent(name)}`} title={label ? name : undefined}>
+      {label ?? name}
     </Link>
   );
 }

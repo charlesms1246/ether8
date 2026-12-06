@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
+import { Board } from "./board";
+import { HeaderActions, SiteNav } from "./site-nav";
+import { WalletProvider } from "./wallet";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,21 +26,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
-        <a href="#main" className="skip">
-          Skip to content
-        </a>
-        <header className="site-header">
-          <h1 className="brand">
-            <Link href="/">Ether8</Link>
-          </h1>
-          <p className="tagline">Search as ENS resolution. Chain values are read live from Ethereum Sepolia; search answers come from the signed search gateway, and the root, qualifiers and intents from the published dictionary, checked against the hash pinned on chain.</p>
-        </header>
-        <main id="main" tabIndex={-1}>{children}</main>
-        <footer className="site-footer">
-          <p>
-            Read-only. Nothing here signs or sends a transaction. Data that cannot be read is shown as unavailable, never filled in.
-          </p>
-        </footer>
+        <Board />
+        <WalletProvider>
+          <a href="#main" className="skip">
+            Skip to content
+          </a>
+          <header className="site-header">
+            <span aria-hidden="true" />
+            <SiteNav />
+            <HeaderActions />
+          </header>
+          <main id="main" tabIndex={-1}>
+            {children}
+          </main>
+          <footer className="site-footer">
+            <p>Values are read live from Ethereum Sepolia; what cannot be read is shown as unavailable. Signing in only reads your address: the site never holds a key.</p>
+            <Link href="/explore">Explore the live state</Link>
+          </footer>
+        </WalletProvider>
       </body>
     </html>
   );

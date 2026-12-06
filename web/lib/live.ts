@@ -2,13 +2,16 @@
 // (the "chain" profile in next.config.ts). A failure is thrown out of the cached function, so it
 // is never cached, and returned to the page as a shown reason, never as data.
 import "server-only";
+import { type Answer, resolve as sdkResolve } from "@ether8/sdk";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { readAuction } from "./auction";
 import { Unavailable, attempt, describe } from "./chain";
-import { readProviders } from "./providers";
+import { config } from "./config";
+import { readProviderLabels, readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
+import { readTerminal } from "./terminal";
 import { search } from "./search";
 import { readTitles } from "./titles";
 import { type Tree, discoverTree } from "./tree";
@@ -47,6 +50,18 @@ async function cachedProviders() {
   return readProviders(await tree());
 }
 
+async function cachedProviderAccounts() {
+  "use cache";
+  cacheLife("chain");
+  return readProviders(await tree(), { agents: false });
+}
+
+async function cachedProviderLabels() {
+  "use cache";
+  cacheLife("chain");
+  return readProviderLabels(await tree());
+}
+
 async function cachedRoute() {
   "use cache";
   cacheLife("chain");
@@ -59,9 +74,21 @@ async function cachedAuction() {
   return readAuction(await tree());
 }
 
+async function cachedTerminal(intent: string) {
+  "use cache";
+  cacheLife("chain");
+  return readTerminal(await cachedAuction(), intent);
+}
+
 export const liveTitles = () => attempt(cachedTitles);
+/** Only an intent of the tree reaches this, so the cache is bounded by the tree. */
+export const liveTerminal = (intent: string) => attempt(() => cachedTerminal(intent));
 export const liveScores = () => attempt(cachedScores);
 export const liveProviders = () => attempt(cachedProviders);
+/** Address to provider label and name only: what the search page needs, at the cost of one log scan. */
+/** Providers with their accounts verified but no ENSIP-25 link: the search page's chain scope. */
+export const liveProviderAccounts = () => attempt(cachedProviderAccounts);
+export const liveProviderLabels = () => attempt(cachedProviderLabels);
 export const liveRoute = () => attempt(cachedRoute);
 export const liveAuction = () => attempt(cachedAuction);
 
@@ -91,3 +118,28 @@ export async function searchOnce(query: string, name: string) {
   await connection();
   return attempt(() => bounded(search(query, name)));
 }
+
+/**
+ * The SDK's verdict on a title's exact canonical name, with search off: read on chain only, so a
+ * title with no record reads as unresolved without a gateway round trip. Only canonical title
+ * names (dictionary qualifier x a parsed intent) reach this, so the cache stays bounded.
+ */
+async function cachedTitleAnswer(name: string): Promise<Answer> {
+  "use cache";
+  cacheLife("chain");
+  const cfg = config();
+  if (!cfg.universalResolver) throw new Unavailable("ENS_UNIVERSAL_RESOLVER is not configured");
+  let last = "no RPC endpoint is configured";
+  for (const rpcUrl of cfg.rpcUrls) {
+    try {
+      return await sdkResolve(name, { rpcUrl, universalResolver: cfg.universalResolver, search: false });
+    } catch (error) {
+      last = describe(error);
+    }
+  }
+  throw new Unavailable(last);
+}
+
+/** Every title in one parallel batch, each failing on its own. */
+export const liveTitleAnswers = (names: string[]) =>
+  Promise.all(names.map((name) => attempt(() => bounded(cachedTitleAnswer(name)))));

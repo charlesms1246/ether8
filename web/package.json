@@ -6,10 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@adraffy/ens-normalize": "^1.11.1",
+    "@anthropic-ai/sdk": "^1.17.0",
     "@ether8/connector": "file:../packages/connector",
     "@ether8/ensip28": "file:../packages/ensip28",
     "@ether8/names": "file:../packages/names",

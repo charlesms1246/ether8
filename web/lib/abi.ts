@@ -159,3 +159,22 @@ export const erc20Abi = parseAbi(["function decimals() view returns (uint8)", "f
 export const rolesChanged = parseAbiItem(
   "event EACRolesChanged(uint256 indexed resource, address indexed account, uint256 oldRoleBitmap, uint256 newRoleBitmap)",
 );
+
+/** The auction page: the CCA's tick spacing and cleared units, and its checkpoint and bid lifecycle events. */
+export const auctionTerminalAbi = parseAbi([
+  "function tickSpacing() view returns (uint256)",
+  "function totalCleared() view returns (uint256)",
+]);
+export const checkpointUpdated = parseAbiItem("event CheckpointUpdated(uint256 blockNumber, uint256 clearingPriceQ96, uint24 cumulativeMps)");
+export const bidExited = parseAbiItem("event BidExited(uint256 indexed bidId, address indexed owner, uint256 tokensFilled, uint256 currencyRefunded)");
+export const tokensClaimed = parseAbiItem("event TokensClaimed(uint256 indexed bidId, address indexed owner, uint256 tokensFilled)");
+
+/** The market's eligibility hook and its rules per auction; saleStatus exists from market v4 on. */
+export const marketTerminalAbi = parseAbi([
+  "function HOOK() view returns (address)",
+  "function saleStatus(string intent, uint64 epoch) view returns (uint8)",
+]);
+export const eligibilityAbi = parseAbi([
+  "struct Rules { string intent; uint64 scoreEpoch; uint64 probationEpochs; uint128 cap; uint128 minBid; }",
+  "function rulesOf(address auction) view returns (Rules)",
+]);
