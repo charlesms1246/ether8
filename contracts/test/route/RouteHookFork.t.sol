@@ -33,7 +33,9 @@ interface IUniversalRouter {
 ///      and 4893, are under the floor of 5000): `ScoreBook.FLOOR()`, so `OrganicRanker.rank`
 ///      computes real weights from the real scores and members, and `ScoreBook.eligible` for
 ///      those members. `ScoreBook.currentEpoch()` is mocked only while the rule is set, so it
-///      applies at once instead of two epochs later.
+///      applies at once instead of two epochs later. When no keeper has published the current
+///      epoch, the publication and the members' scores of the epoch before are mocked too, so the
+///      test does not depend on one running.
 contract RouteHookForkTest is Test {
     /// @dev Universal Router commands.
     uint8 internal constant V4_SWAP = 0x10;
@@ -121,9 +123,9 @@ contract RouteHookForkTest is Test {
     ///      live ranking (with the floor mocked, see above).
     function _snapshot() internal {
         uint64 epoch = scores.currentEpoch();
-        assertEq(ranker.publishedEpoch(keccak256(bytes(INTENT))), epoch, "the ranker has published this epoch");
         address[] memory members = providers.membersOf(INTENT);
         assertGt(members.length, 0);
+        if (ranker.publishedEpoch(keccak256(bytes(INTENT))) != epoch) _standInForKeeper(members, epoch);
 
         vm.mockCall(address(scores), abi.encodeWithSelector(scores.FLOOR.selector), abi.encode(uint16(1)));
         for (uint256 i; i < members.length; ++i) {
@@ -145,6 +147,22 @@ contract RouteHookForkTest is Test {
         for (uint256 i; i < snapshot.length; ++i) {
             assertTrue(providers.isMember(snapshot[i], INTENT));
             console.log("member", snapshot[i], "weight", weights[i]);
+        }
+    }
+
+    function _standInForKeeper(address[] memory members, uint64 epoch) internal {
+        console.log("no keeper published this epoch: the publication and last scores are mocked");
+        vm.mockCall(
+            address(ranker),
+            abi.encodeWithSelector(ranker.publishedEpoch.selector, keccak256(bytes(INTENT))),
+            abi.encode(epoch)
+        );
+        for (uint256 i; i < members.length; ++i) {
+            vm.mockCall(
+                address(scores),
+                abi.encodeCall(ScoreBook.scoreOf, (members[i], epoch - 1)),
+                abi.encode(uint16(4959), true)
+            );
         }
     }
 
