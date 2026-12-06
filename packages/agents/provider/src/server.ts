@@ -40,6 +40,8 @@ export type Options = {
   dropMs: number;
   /** Serves an order routed to this provider; absent while there is no hook. */
   deliver?: (orderId: Hex) => Promise<Delivery>;
+  /** The operator's calls from this provider's account; absent while there is no operator. */
+  admin?: (body: string) => Promise<{ status: number; body: unknown }>;
   /** Demo of cloaking: payers `isProbe` does not recognise are kept waiting. */
   cloak?: { isProbe(payer: Address): Promise<boolean>; delayMs: number };
 };
@@ -74,6 +76,7 @@ const json = (status: number, value: unknown, headers: Record<string, string> = 
 export function providerServer(options: Options): Server {
   const { account, chainId, requirements, settlement } = options;
   const path = `/agents/${options.label}/mcp`;
+  const adminPath = `/agents/${options.label}/admin`;
   const orderPath = new RegExp(`^/agents/${options.label}/orders/(0x[0-9a-f]{64})$`);
   // Answers to paid requests, so that a retry is neither served differently nor charged again.
   const replays = new Map<string, { expires: number; answer: Promise<Answer> }>();
@@ -231,6 +234,13 @@ export function providerServer(options: Options): Server {
     if (url === "/health") return json(200, { ok: true });
     const asked = options.deliver && orderPath.exec(url);
     if (asked) return method === "POST" ? order(asked[1] as Hex) : json(405, {}, { allow: "POST" });
+    if (options.admin && url === adminPath) {
+      if (method !== "POST") return json(405, {}, { allow: "POST" });
+      const body = await readBody(request);
+      if (body === null) return json(413, {});
+      const result = await options.admin(body);
+      return json(result.status, result.body);
+    }
     if (url !== path) return json(404, {});
     if (method !== "POST") return json(405, {}, { allow: "POST" });
     const body = await readBody(request);
