@@ -24,7 +24,7 @@ From building Ether8 on Ethereum Sepolia in December 2026. Ether8 sells agent se
 
 - **What we did.** The service pool has no liquidity (`beforeAddLiquidity` reverts). A purchase is an exact-output swap of exactly one ticket. In `beforeSwap` the hook mints the USDC input to itself as ERC-6909 claims, mints one ticket to the PoolManager and settles it, then returns a `BeforeSwapDelta` that fills the whole swap. The AMM curve is never touched. The claims stay in the PoolManager as escrow until settlement: `withdraw` burns claims and `take`s USDC; `sweep` sends burned claims to a burn address with `transfer` ([`RouteHook.sol` `beforeSwap`](contracts/src/route/RouteHook.sol), [`RouteSync.moveFunds`](contracts/src/route/RouteSync.sol)).
 - **What happened (measured).**
-  - It works through the Universal Router on Sepolia in one transaction (three live orders: released, refunded, burned).
+  - It works through the Universal Router on Sepolia in one transaction (six live orders on the current hook: three released, two refunded, one burned).
   - A routed swap with 16 members costs about 140.9k gas more than a plain swap, cold. Before we packed each order into one storage word, it was about 177k.
   - `deliver` 26.6k gas, `release` 43.8k (77.5k for a provider's first payout).
   - Holding escrow as ERC-6909 claims kept the hook free of ERC-20 transfers on the hot path, and made the conservation invariant easy to state: claims = open obligations + fees + burned. We proved that invariant in a Lean model and checked it in a Foundry invariant test.
