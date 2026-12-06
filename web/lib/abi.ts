@@ -21,7 +21,6 @@ export const resolverAbi = parseAbi([
 
 export const searchResolverAbi = parseAbi([
   "function RESOLVER() view returns (address)",
-  "function signer() view returns (address)",
   "function dictionary() view returns (bytes32)",
   "function gateways() view returns (string[])",
   "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)",

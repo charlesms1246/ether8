@@ -22,7 +22,7 @@ export type Tree = {
   /** ether8.eth's resolver: the title resolver, or a SearchResolver in front of it. */
   rootResolver: Address;
   titleResolver: Address;
-  search: { resolver: Address; gateways: string[]; signer: Address; dictionary: string } | null;
+  search: { resolver: Address; gateways: string[]; dictionary: string } | null;
   providerRegistry: Address;
   intents: { intent: string; titleRegistry: Address }[];
   awarder: Address;
@@ -63,12 +63,11 @@ export async function discoverTree(): Promise<Tree> {
   const inner = await read<Address>(rootResolver, searchResolverAbi, "RESOLVER").catch(() => null);
   if (inner && inner !== zeroAddress) {
     titleResolver = inner;
-    const [gateways, signer, dictionary] = await Promise.all([
+    const [gateways, dictionary] = await Promise.all([
       read<readonly string[]>(rootResolver, searchResolverAbi, "gateways"),
-      read<Address>(rootResolver, searchResolverAbi, "signer"),
       read<string>(rootResolver, searchResolverAbi, "dictionary"),
     ]);
-    search = { resolver: rootResolver, gateways: [...gateways], signer, dictionary };
+    search = { resolver: rootResolver, gateways: [...gateways], dictionary };
   }
 
   const providerRegistry = await read<Address>(rootRegistry, registryAbi, "getSubregistry", ["providers"]);
