@@ -1,0 +1,22 @@
+{
+  "name": "@ether8/signals",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/signals.ts",
+    "./read": "./src/read.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "signals": "node --dns-result-order=ipv4first src/cli.ts"
+  },
+  "dependencies": {
+    "@ether8/indexer": "file:../indexer",
+    "viem": "^2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

@@ -4,7 +4,9 @@
   "type": "module",
   "exports": {
     "./entry": "./src/entry.ts",
-    "./merkle": "./src/merkle.ts"
+    "./merkle": "./src/merkle.ts",
+    "./http": "./src/http.ts",
+    "./rpc": "./src/rpc.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
