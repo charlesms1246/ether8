@@ -113,7 +113,10 @@ if (command === "optin") {
     try {
       await tick();
     } catch (error) {
-      console.error(error instanceof Error ? error.message.split("\n")[0] : error);
+      // The node that answered for the head is ahead of the one asked for logs, or one of a pool
+      // that does not run every opcode answers: either way the next look is the remedy.
+      const text = error instanceof Error ? `${error.message}\n${(error as { details?: string }).details ?? ""}` : String(error);
+      console.error(/beyond current head|invalid opcode/.test(text) ? "node behind, looking again" : text.split("\n")[0]);
     }
     await delay(POLL_MS);
   }
