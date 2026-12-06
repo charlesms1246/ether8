@@ -3,14 +3,14 @@ pragma solidity 0.8.25;
 
 import {Script, console} from "forge-std/Script.sol";
 import {IIdentityRegistry} from "./Ether8Tree.sol";
-import {Ether8Routing} from "./Ether8Routing.sol";
+import {Ether8Sponsored} from "./Ether8Sponsored.sol";
 
 /// @notice Sepolia entry points. Load the environment, then run one step, for example:
 ///         forge script script/Ether8.s.sol:Ether8 --rpc-url sepolia --broadcast --slow --skip-simulation
 ///         and add `--sig "intent(string)" swap-eth-usd` for the other entry points.
 /// @dev `--skip-simulation` makes every gas limit come from the node. Foundry's local estimates
 ///      are far too low for Sepolia's current gas costs, and the transactions then fail.
-contract Ether8 is Script, Ether8Routing {
+contract Ether8 is Script, Ether8Sponsored {
     uint256 internal constant PROVIDER_MIN_BALANCE = 0.01 ether;
     uint256 internal constant PROVIDER_TOP_UP = 0.015 ether;
 
@@ -21,6 +21,7 @@ contract Ether8 is Script, Ether8Routing {
         address operator = _startOperator();
         Tree memory t = _deployTree(c, operator);
         Routing memory r = _deployRouting(c, operator);
+        Sponsored memory s = _deploySponsored(c, operator);
         vm.stopBroadcast();
 
         console.log("root registry    ", address(t.rootRegistry));
@@ -31,6 +32,9 @@ contract Ether8 is Script, Ether8Routing {
         console.log("provider book    ", address(r.providers));
         console.log("score book       ", address(r.scores));
         console.log("organic ranker   ", address(r.ranker));
+        console.log("provider names   ", address(s.names));
+        console.log("eligibility hook ", address(s.hook));
+        console.log("sponsored market ", address(s.market));
     }
 
     function intent(string calldata intentLabel) external {
