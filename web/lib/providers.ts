@@ -2,7 +2,7 @@
 // verdict on every account they list, and the ENSIP-25 link to their ERC-8004 registration.
 import "server-only";
 import { rpcAccountChain } from "@ether8/ensip28/chain";
-import { type Reason, verifyAll } from "@ether8/ensip28";
+import { MAX_ACCOUNTS, type Reason, verifyAll } from "@ether8/ensip28";
 import { type Address, type Hex, getAddress, isAddressEqual, namehash } from "viem";
 import { claimed, identityAbi, providerBookAbi, textUpdated } from "./abi";
 import { CHAIN, client, describe, scanLogs } from "./chain";
@@ -180,6 +180,7 @@ export async function readProviders(tree: Tree): Promise<Providers> {
       // ENSIP-25: the agent id is named by the provider's own `agent-registration[<registry>][<id>]`
       // record. Its key is found in the TextUpdated history of the name's resolver, which the
       // tree created, so the scan starts at the tree's first block and never walks the registry.
+      // The scan is not filtered by recordId: it assumes one resolver per provider name.
       const registry = cfg.identityRegistry;
       let agentId: bigint | null = null;
       if (!registry) provider.agentNote = "ERC8004_IDENTITY_REGISTRY is not configured";
@@ -201,8 +202,10 @@ export async function readProviders(tree: Tree): Promise<Providers> {
       const agentKey = registry && agentId !== null ? `agent-registration[${erc7930(chainId, registry)}][${agentId}]` : null;
 
       // The proofs of every listed account and the agent record in one read; the registration in parallel.
+      // A list longer than ENSIP-28's cap is refused whole, so its proofs are never read.
       const accounts = listedAccounts(first.data[listKey]);
-      const proofKeys = accounts.map((a) => `${listKey}[${a.toLowerCase()}]`);
+      const tooMany = accounts.length > MAX_ACCOUNTS;
+      const proofKeys = tooMany ? [] : accounts.map((a) => `${listKey}[${a.toLowerCase()}]`);
       const [second, owner, uri] = await Promise.all([
         proofKeys.length || agentKey
           ? readMany(tree.universalResolver, [name], { text: agentKey ? [agentKey] : [], data: proofKeys }).then((r) => r[0])
@@ -217,6 +220,7 @@ export async function readProviders(tree: Tree): Promise<Providers> {
 
       // ENSIP-28: every listed account, judged on its own proof record.
       if (accounts.length === 0) provider.accountsError = `no ${listKey} record`;
+      else if (tooMany) provider.accountsError = `unavailable: too many accounts (${accounts.length} > ${MAX_ACCOUNTS})`;
       else {
         try {
           if (!second || "error" in second) throw new Error(second?.error ?? "no answer");
