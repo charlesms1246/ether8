@@ -1,9 +1,10 @@
 // The operator's calls from a provider's account: who may ask, and for what. No chain.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Address, type Hex, concatHex, decodeFunctionData, encodeAbiParameters, erc20Abi, pad, parseAbi, verifyTypedData } from "viem";
+import { type Address, type Hex, concatHex, decodeFunctionData, encodeAbiParameters, erc20Abi, pad, parseAbi, toHex, verifyTypedData } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { type AdminRequest, admin, adminDomain, adminMessage, adminTypes } from "../src/admin.ts";
+import { namehash, packetToBytes } from "viem/ens";
+import { type AdminRequest, admin, adminDomain, adminMessage, adminTypes, readRecord } from "../src/admin.ts";
 
 const operator = privateKeyToAccount(generatePrivateKey());
 const provider: Address = "0x1111111111111111111111111111111111111111";
@@ -214,4 +215,28 @@ test("junk costs no node call and does not keep a good request out", async () =>
   assert.deepEqual(reads, []);
   assert.equal((await watched(JSON.stringify({ request: { ...junk.request, hook: {} }, signature: junk.signature }))).status, 400);
   assert.equal((await watched((await ask()).body)).status, 200);
+});
+
+test("a record is read through the resolver's resolve call, wrapped twice in bytes, empty when never set", async () => {
+  const asked: { name: Hex; data: Hex }[] = [];
+  const answers: Hex[] = [
+    // `data(...)` of a list holding one account, as a resolver returns it from `resolve`
+    encodeAbiParameters([{ type: "bytes" }], [packed(provider)]),
+    encodeAbiParameters([{ type: "bytes" }], ["0x"]),
+  ];
+  const client = {
+    readContract: async ({ address, args }: { address: Address; args: [Hex, Hex] }) => {
+      assert.equal(address, resolver);
+      asked.push({ name: args[0], data: args[1] });
+      return answers.shift();
+    },
+  } as never;
+  assert.equal(await readRecord(client, resolver, "alpha.providers.ether8.eth", "accounts[11155111]"), packed(provider));
+  assert.equal(await readRecord(client, resolver, "alpha.providers.ether8.eth", "accounts[11155111][0xab]"), "0x");
+  // the name goes DNS-encoded, and the call is `data(node, key)`
+  assert.equal(asked[0].name, toHex(packetToBytes("alpha.providers.ether8.eth")));
+  assert.deepEqual(decodeFunctionData({ abi: parseAbi(["function data(bytes32 node, string key)"]), data: asked[0].data }).args, [
+    namehash("alpha.providers.ether8.eth"),
+    "accounts[11155111]",
+  ]);
 });
