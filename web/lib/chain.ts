@@ -43,16 +43,6 @@ export function client(): PublicClient {
   return cached.client;
 }
 
-/** A client that follows EIP-3668 offchain lookups, for search resolution. */
-export function ccipClient(): PublicClient {
-  const { rpcUrls } = config();
-  if (rpcUrls.length === 0) throw new Unavailable("no RPC endpoint is configured (SEPOLIA_RPC_URL)");
-  return createPublicClient({
-    chain: CHAIN,
-    transport: fallback(rpcUrls.map((url) => http(url, { timeout: 15_000, retryCount: 1 }))),
-  }) as PublicClient;
-}
-
 /** A failure that is shown to the reader as "data unavailable", with its reason. */
 export class Unavailable extends Error {}
 

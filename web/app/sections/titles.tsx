@@ -40,7 +40,7 @@ export async function TitlesSection() {
                         <NameLink name={t.name} />
                         <div className="muted small">
                           {t.family}
-                          {t.reserved ? ", reserved" : ", not reserved"}
+                          {t.reserved === null ? ", reservation unavailable" : t.reserved ? ", reserved" : ", not reserved"}
                         </div>
                       </th>
                       <td>{t.error ? <span className="muted">{t.error}</span> : <Badge tone={t.status === "live" ? "good" : "neutral"}>{t.status ?? "no record"}</Badge>}</td>

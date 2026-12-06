@@ -8,7 +8,7 @@ export async function ScoresSection() {
     <Section
       id="scores"
       title="Scorebook"
-      intro="Probers commit and reveal latency, availability and schema checks for each provider; closing an epoch writes one score per provider (Scored events). Only a score at or above the floor makes a provider eligible for a title."
+      intro="Probers commit and reveal latency, availability and schema checks for each provider; closing an epoch writes one score per provider (Scored events). A provider needs a score at or above the floor to be eligible for a title, and also a claimed name and no probation."
     >
       {!result.ok ? (
         <Unavailable what="Scorebook" reason={result.error} />
@@ -69,7 +69,7 @@ export async function ScoresSection() {
                         <span className="muted">unknown</span>
                       ) : (
                         <>
-                          {row.onChain} {row.onChain >= result.value.floor ? <Badge tone="good">eligible</Badge> : <Badge tone="bad">below floor</Badge>}
+                          {row.onChain} {row.onChain >= result.value.floor ? <Badge tone="good">at or above floor</Badge> : <Badge tone="bad">below floor</Badge>}
                         </>
                       )}
                     </td>

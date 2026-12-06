@@ -37,12 +37,16 @@ export async function RouteSection() {
           />
           {result.value.pools.map((pool) =>
             "error" in pool ? (
-              <p key={pool.intent} className="muted">
-                <span className="mono">{pool.intent}</span>: {pool.error}
-              </p>
+              <Unavailable key={pool.intent} what={`Pool ${pool.intent}`} reason={pool.error} />
             ) : pool.epoch === 0n ? (
               <p key={pool.intent} role="status" className="notice">
                 <span className="mono">{pool.intent}</span>: the pool exists but has not been synced to a published ranking yet (routing epoch 0, no members).
+              </p>
+            ) : pool.expired ? (
+              <p key={pool.intent} role="status" className="notice">
+                <span className="mono">{pool.intent}</span>: <Badge tone="warn">expired snapshot (no routing)</Badge> the last snapshot is of epoch{" "}
+                {pool.epoch.toString()} and expired at {time(pool.expiresAt)}; the current epoch is {result.value.currentEpoch.toString()}. The pool
+                routes again once a new sale is awarded and synced.
               </p>
             ) : (
               <TableWrap key={pool.intent} label={`Routing snapshot of pool ${pool.intent}`}>
@@ -50,7 +54,9 @@ export async function RouteSection() {
                   <caption>
                     Routing snapshot of pool <span className="mono">{pool.intent}</span>{" "}
                     <span className="muted">
-                      (epoch {pool.epoch.toString()}, rule v{pool.version}, price {units(pool.price, result.value.currency.decimals)} + fee{" "}
+                      (epoch {pool.epoch.toString()}
+                      {pool.epoch < result.value.currentEpoch ? `, behind the current epoch ${result.value.currentEpoch}` : ""}
+                      {pool.expiresAt !== null ? `, routes until ${time(pool.expiresAt)}` : ""}, rule v{pool.version}, price {units(pool.price, result.value.currency.decimals)} + fee{" "}
                       {units(pool.fee, result.value.currency.decimals)} {result.value.currency.symbol})
                     </span>
                   </caption>
@@ -89,6 +95,7 @@ export async function RouteSection() {
               <thead>
                 <tr>
                   <th scope="col">Order</th>
+                  <th scope="col">Pool</th>
                   <th scope="col">Buyer → provider</th>
                   <th scope="col" className="num">Price</th>
                   <th scope="col">State</th>
@@ -98,7 +105,7 @@ export async function RouteSection() {
               <tbody>
                 {result.value.orders.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="muted">
+                    <td colSpan={6} className="muted">
                       No order in this range.
                     </td>
                   </tr>
@@ -109,10 +116,18 @@ export async function RouteSection() {
                         {o.id.slice(0, 10)}…
                       </th>
                       <td>
+                        {o.poolName ? (
+                          <Badge tone={o.poolName.startsWith("featured.") ? "warn" : "neutral"}>
+                            {o.poolName.startsWith("featured.") ? "sponsored" : "organic"}
+                          </Badge>
+                        ) : null}
+                        <div className="mono small">{o.poolName ?? (o.pool === null ? "unavailable" : `pool #${o.pool}`)}</div>
+                      </td>
+                      <td>
                         <Addr address={o.buyer} /> → <Addr address={o.provider} label={o.provider ? labels.get(o.provider) : null} />
                         {o.due ? <div className="muted small">due {time(o.due)}</div> : null}
                       </td>
-                      <td className="num mono">{o.price === null ? "?" : units(o.price, result.value.currency.decimals)}</td>
+                      <td className="num mono">{o.price === null ? "unavailable" : units(o.price, result.value.currency.decimals)}</td>
                       <td>
                         <Badge tone={TONE[o.status] ?? "neutral"}>{o.status}</Badge>
                         {o.statusTime ? <div className="muted small">{time(o.statusTime)}</div> : null}

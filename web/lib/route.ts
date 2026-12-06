@@ -1,8 +1,8 @@
 // RouteHook: each intent's routing snapshot, and its orders from open to settlement.
 import "server-only";
 import { type Address, type Hex, getAddress } from "viem";
-import { erc20Abi, routeEvents, routeHookAbi } from "./abi";
-import { type LogScan, client, scanLogs } from "./chain";
+import { erc20Abi, routeEvents, routeHookAbi, scoreBookAbi } from "./abi";
+import { type LogScan, client, describe, scanLogs } from "./chain";
 import { config } from "./config";
 import type { Tree } from "./tree";
 
@@ -20,6 +20,8 @@ export type Order = {
   provider: Address | null;
   price: bigint | null;
   pool: number | null;
+  /** The pool's name from its PoolCreated event: an intent, or featured.<intent>. */
+  poolName: string | null;
   due: number | null;
   status: (typeof ORDER_STATUS)[number] | "unknown";
   statusTime: number | null;
@@ -34,6 +36,9 @@ export type Pool = {
   fee: bigint;
   members: { address: Address; weight: bigint; credit: bigint }[];
   inactive: number;
+  /** A sponsored snapshot routes until (epoch + 2) * EPOCH_SECONDS (RouteSync._expiry); null for organic. */
+  expiresAt: bigint | null;
+  expired: boolean;
 } | { intent: string; error: string };
 
 export type RouteState = {
@@ -44,6 +49,7 @@ export type RouteState = {
   fees: bigint;
   burned: bigint;
   pools: Pool[];
+  currentEpoch: bigint;
   orders: Order[];
   totalOrders: number;
   scan: Omit<LogScan, "logs">;
@@ -55,7 +61,12 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
   if (!tree.routeHook) throw new Error(tree.routeHookNote ?? "no RouteHook");
   const hook = tree.routeHook;
   const c = client();
-  const head = await c.getBlockNumber();
+  const [block, currentEpoch, epochSeconds] = await Promise.all([
+    c.getBlock(),
+    c.readContract({ address: tree.scoreBook, abi: scoreBookAbi, functionName: "currentEpoch" }),
+    c.readContract({ address: tree.scoreBook, abi: scoreBookAbi, functionName: "EPOCH_SECONDS" }),
+  ]);
+  const head = block.number;
   const read = <T>(functionName: string) =>
     c.readContract({ address: hook, abi: routeHookAbi, functionName: functionName as never }) as Promise<T>;
   const floor = head > ORDER_SPAN ? head - ORDER_SPAN : 0n;
@@ -71,7 +82,9 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
 
   // Pools are named by PoolCreated (an intent, or featured.<intent> for the sponsored pool);
   // without those events, each intent and its featured pool are tried.
-  const created = scan.logs.filter((l) => l.eventName === "PoolCreated").map((l) => String(l.args.name));
+  const createdLogs = scan.logs.filter((l) => l.eventName === "PoolCreated");
+  const created = createdLogs.map((l) => String(l.args.name));
+  const poolById = new Map(createdLogs.map((l) => [Number(l.args.id), String(l.args.name)]));
   const poolNames = created.length
     ? created
     : tree.intents.flatMap(({ intent }) => [intent, `featured.${intent}`]);
@@ -92,8 +105,9 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
 
   const pools: Pool[] = poolNames.map((intent, i) => {
     const r = routing[i];
-    if (r.status !== "success") return { intent, error: "no pool for this intent" };
+    if (r.status !== "success") return { intent, error: `routing() could not be read: ${describe(r.error)}` };
     const [epoch, version, price, fee, members, weights, credits, inactive] = r.result;
+    const expiresAt = intent.startsWith("featured.") ? (epoch + 2n) * BigInt(epochSeconds) : null;
     return {
       intent,
       epoch,
@@ -102,6 +116,8 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
       fee,
       members: members.map((m, j) => ({ address: getAddress(m), weight: weights[j], credit: credits[j] })),
       inactive,
+      expiresAt,
+      expired: expiresAt !== null && expiresAt <= block.timestamp,
     };
   });
 
@@ -116,6 +132,7 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
       provider: null,
       price: null,
       pool: null,
+      poolName: null,
       due: null,
       status: "unknown",
       statusTime: null,
@@ -128,6 +145,7 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
       order.provider = getAddress(record.provider);
       order.price = BigInt(record.price);
       order.pool = Number(record.pool);
+      order.poolName = poolById.get(order.pool) ?? null;
       order.due = Number(record.due);
     } else {
       for (const [key, value] of Object.entries(log.args)) if (key !== "orderId") detail[key] = show(value);
@@ -158,6 +176,7 @@ export async function readRoute(tree: Tree): Promise<RouteState> {
     fees,
     burned,
     pools,
+    currentEpoch,
     orders: latest,
     totalOrders: orders.size,
     scan: { from: scan.from, to: scan.to, source: scan.source },

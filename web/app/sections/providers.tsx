@@ -1,5 +1,5 @@
 import { liveProviders } from "@/lib/live";
-import { Addr, Badge, NameLink, Section, Unavailable, time } from "../ui";
+import { Addr, Amount, Badge, NameLink, Section, Unavailable, time } from "../ui";
 
 export async function ProvidersSection() {
   const result = await liveProviders();
@@ -25,7 +25,7 @@ export async function ProvidersSection() {
                 <p>
                   <Addr address={p.address} /> <Badge tone={p.status === "claimed" ? "good" : "neutral"}>{p.status}</Badge>{" "}
                   <span className="muted small">
-                    joined epoch {p.joinedEpoch.toString()}, bond {p.bond.toString()} wei{p.cluster !== null ? `, cluster ${p.cluster}` : ""}
+                    joined epoch {p.joinedEpoch.toString()}, bond <Amount value={p.bond} decimals={18} unit="ETH" raw="wei" />{p.cluster !== null ? `, cluster ${p.cluster}` : ""}
                   </span>
                 </p>
                 <p className="small">Intents: {p.intents.length ? p.intents.join(", ") : "none"}</p>
@@ -75,11 +75,25 @@ export async function ProvidersSection() {
                 {p.agent ? (
                   <ul className="plain small">
                     <li>
-                      ERC-8004 agent #{p.agent.agentId.toString()} in <Addr address={p.agent.registry} />, owner <Addr address={p.agent.owner} />
+                      ERC-8004 agent #{p.agent.agentId.toString()} in <Addr address={p.agent.registry} />, ownerOf{" "}
+                      {p.agent.owner === null ? (
+                        <Badge tone="neutral">unavailable</Badge>
+                      ) : (
+                        <>
+                          <Addr address={p.agent.owner} />{" "}
+                          {p.agent.ownerIsProvider ? <Badge tone="good">is this provider</Badge> : <Badge tone="bad">not this provider</Badge>}
+                        </>
+                      )}
                     </li>
                     <li>
                       name → registration: <span className="mono break">{p.agent.key}</span> ={" "}
-                      {p.agent.ensRecord ? <Badge tone="good">{p.agent.ensRecord}</Badge> : <Badge tone="bad">unset</Badge>}
+                      {p.agent.ensError ? (
+                        <Badge tone="neutral">unavailable: {p.agent.ensError}</Badge>
+                      ) : p.agent.ensRecord ? (
+                        <Badge tone="good">{p.agent.ensRecord}</Badge>
+                      ) : (
+                        <Badge tone="bad">unset</Badge>
+                      )}
                     </li>
                     <li>
                       registration → name:{" "}
