@@ -4,6 +4,9 @@
 #doc folder
 /claude-docs
 *.md
+!/README.md
+!/FEEDBACK.md
+!/AI_USAGE.md
 
 # dependencies
 /node_modules
