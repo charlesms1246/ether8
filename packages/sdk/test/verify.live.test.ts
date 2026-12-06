@@ -16,7 +16,7 @@ test("live providers verify; a stranger and an alarm are refused", { skip: proce
   const identityRegistry = env("ERC8004_IDENTITY_REGISTRY") as Address;
   const rootName = `${env("ROOT_LABEL")}.eth`;
   let open: FeedAlarm[] = [];
-  const alarms: AlarmView = { refresh: async () => {}, open: () => open, covers: () => true, coversIntent: () => true, onInvalidate: () => {} };
+  const alarms: AlarmView = { refresh: async () => {}, open: () => open, covers: () => true, coversIntent: () => true, onInvalidate: () => {}, onRaised: () => {} };
   const ctx = buyerContext({
     client,
     universalResolver,

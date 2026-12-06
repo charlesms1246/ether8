@@ -5,7 +5,8 @@
 import { DICTIONARY } from "@ether8/names";
 import { type Address, type Hex, type PublicClient, keccak256, parseAbiItem, stringToHex } from "viem";
 import { type AlarmView, titleAlarm } from "./alarms.ts";
-import { type Config, resolve } from "./resolve.ts";
+import type { ResolveCache } from "./cache.ts";
+import { type Answer, type Config, resolve } from "./resolve.ts";
 import { type Rejected, type VerifyContext, type Verified, verifyProvider } from "./verify.ts";
 
 export type BreakerOptions = {
@@ -143,6 +144,8 @@ export type RouteParams<T> = {
   /** The organic qualifier. Default `best`. */
   qualifier?: string;
   resolver: Config;
+  /** Keeps live answers until their `validUntil`, or an alarm. Without it every route reads the chain. */
+  cache?: ResolveCache;
   verify: VerifyContext;
   /** Sends the request to the chosen provider: an x402 paid call, say. It should honour `signal`. */
   call(target: Target, signal: AbortSignal): Promise<T>;
@@ -182,30 +185,50 @@ export async function route<T>(params: RouteParams<T>): Promise<Routed<T>> {
   const blocked = titleAlarm(alarms.open(), params.intent);
   if (blocked) return { ok: false, reason: "title_alarm", detail: `open alarm ${blocked.id}: ${blocked.reason}`, title, attempts };
 
-  const answer = await resolve(title, params.resolver);
-  if (answer.state !== "live") {
-    return { ok: false, reason: "no_answer", detail: answer.state === "refused" ? answer.reason : answer.state, title, attempts };
-  }
-
-  // the ranked list, best first, is also the fallback order
-  const eligible: (Verified & { weight: number })[] = [];
-  for (const { address, weight } of answer.providers) {
-    if (params.breaker.status(address) === "open") {
-      attempts.push({ provider: address, outcome: "breaker_open" });
-      continue;
-    }
-    const v = await verifyProvider(params.verify, answer, address).catch(
-      (error: Error): Rejected => ({ ok: false, provider: address, check: "unavailable", reason: error.message.split("\n")[0] }),
+  // The ranked list, best first, is also the fallback order. Providers are checked together: their
+  // checks read different names, and the shared caches are keyed by provider. Chain time is read
+  // once for the route. Results are folded in rank order, so `attempts` and `eligible` do not
+  // depend on which check finished first.
+  type Checked = Attempt | (Verified & { weight: number });
+  const checkAll = (answer: Extract<Answer, { state: "live" }>): Promise<Checked[]> => {
+    const now = params.verify.now();
+    now.catch(() => {}); // a read nobody got to await is not an unhandled rejection
+    return Promise.all(
+      answer.providers.map(async ({ address, weight }): Promise<Checked> => {
+        if (params.breaker.status(address) === "open") return { provider: address, outcome: "breaker_open" };
+        const v = await verifyProvider(params.verify, answer, address, now).catch(
+          (error: Error): Rejected => ({ ok: false, provider: address, check: "unavailable", reason: error.message.split("\n")[0] }),
+        );
+        if (!v.ok) {
+          // the chain says this answer is past its validity: it must not be served again from the cache
+          if (v.check === "valid_until") params.cache?.drop(title);
+          return { provider: address, outcome: "refused", check: v.check, reason: v.reason };
+        }
+        if (params.health && !(await params.health(address).catch(() => false))) return { provider: address, outcome: "unhealthy" };
+        return { ...v, weight };
+      }),
     );
-    if (!v.ok) {
-      attempts.push({ provider: address, outcome: "refused", check: v.check, reason: v.reason });
-      continue;
+  };
+  const expired = (checked: Checked[]) => checked.some((c) => "outcome" in c && c.outcome === "refused" && c.check === "valid_until");
+
+  let checked: Checked[];
+  for (let pass = 0; ; pass++) {
+    // only an answer the cache was holding can be older than the chain's time says
+    const held = pass === 0 && params.cache?.has(title) === true;
+    const answer = await (params.cache ? params.cache.resolve(title) : resolve(title, params.resolver));
+    if (answer.state !== "live") {
+      return { ok: false, reason: "no_answer", detail: answer.state === "refused" ? answer.reason : answer.state, title, attempts };
     }
-    if (params.health && !(await params.health(address).catch(() => false))) {
-      attempts.push({ provider: address, outcome: "unhealthy" });
-      continue;
-    }
-    eligible.push({ ...v, weight });
+    checked = await checkAll(answer);
+    // A cached answer can be a block interval older than the time the chain now shows, and then it is
+    // refused and dropped: the first pass is repeated once, on a fresh read, so the buyer is not
+    // refused for what the cache did.
+    if (!(held && expired(checked))) break;
+  }
+  const eligible: (Verified & { weight: number })[] = [];
+  for (const result of checked) {
+    if ("outcome" in result) attempts.push(result);
+    else eligible.push(result);
   }
   if (eligible.length === 0) return { ok: false, reason: "no_candidate", detail: "no routed provider passed the checks", title, attempts };
 

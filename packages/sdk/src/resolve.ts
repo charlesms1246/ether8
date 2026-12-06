@@ -1,5 +1,6 @@
 // Search as resolution: a query is tokenised into its canonical name, which is read live
-// through the Universal Resolver. Nothing is cached and nothing is assumed.
+// through the Universal Resolver. This function caches nothing and assumes nothing; `ResolveCache`
+// (cache.ts) keeps live answers until their `validUntil`.
 //
 // A name with no record on chain is sent by the root's search resolver to its gateway
 // (CCIP-Read). By default that is not followed: the answer is `unresolved` with reason
@@ -81,6 +82,8 @@ export type Answer =
       /** Resolve again from this time; never pay on this answer at or after it. */
       validUntil: bigint;
       blockNumber: bigint;
+      /** The chain's time at that block: what a cache measures the answer's age from. */
+      readAt: bigint;
       /**
        * Set when the name was found through search: the query the gateway matched to `name`, and
        * the intent of that canonical name, for the caller to check against what it asked for.
@@ -266,5 +269,6 @@ async function onChain(parsed: Extract<ReturnType<typeof parseName>, { match: tr
     epoch: BigInt(text.epoch!),
     validUntil: validity.reResolveAt,
     blockNumber: block.number,
+    readAt: block.timestamp,
   };
 }

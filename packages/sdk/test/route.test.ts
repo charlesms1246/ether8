@@ -5,8 +5,9 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { Address } from "viem";
 import { AlarmFeed, providerAlarm, titleAlarm } from "../src/alarms.ts";
-import { CircuitBreaker, seededPick } from "../src/route.ts";
-import { ConsentCache, erc7930, logsOrPruned, verifyProvider } from "../src/verify.ts";
+import { ResolveCache } from "../src/cache.ts";
+import { CircuitBreaker, route, seededPick } from "../src/route.ts";
+import { ConsentCache, chainDirectory, erc7930, logsOrPruned, verifyProvider } from "../src/verify.ts";
 
 const P = "0x00000000000000000000000000000000000000aa" as Address;
 
@@ -161,7 +162,7 @@ test("a silent, lagging, rewound or not caught-up watcher is refused", async () 
 });
 
 test("a provider the watcher does not cover is refused before any chain read", async () => {
-  const view = { refresh: async () => {}, open: () => [], covers: () => false, coversIntent: () => true, onInvalidate: () => {} };
+  const view = { refresh: async () => {}, open: () => [], covers: () => false, coversIntent: () => true, onInvalidate: () => {}, onRaised: () => {} };
   const chainless = new Proxy({}, { get: () => () => assert.fail("no chain read expected") });
   const v = await verifyProvider(
     {
@@ -188,4 +189,132 @@ test("a failed log lookup is retried and never read as an empty range, unless th
   await assert.rejects(logsOrPruned(() => Promise.reject(new Error("down")), 2), /down/);
   const pruned = Object.assign(new Error("RPC Request failed."), { details: "pruned history unavailable" });
   assert.deepEqual(await logsOrPruned(() => Promise.reject(pruned)), []);
+});
+
+test("the feed tells a listener of each blocking alarm as it is read, even one acked in the same read", async () => {
+  const { state, server, url } = await feedServer();
+  state.events = [
+    alarm(1, "title-registry", { intent: "swap-eth-usd" }),
+    { kind: "ack", seq: 2, id: "ack:2", ids: ["a1"] },
+    { ...alarm(3, "provider-registry"), blocking: false },
+    alarm(4, "search-resolver"),
+  ];
+  state.next = 4;
+  const feed = new AlarmFeed(url, { head: async () => 101n });
+  const raised: string[] = [];
+  feed.onRaised((a) => raised.push(a.id));
+  try {
+    await feed.refresh();
+    await feed.refresh();
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(raised, ["a1", "a4"], "each once, blocking ones only");
+  assert.deepEqual(feed.open().map((a) => a.id), ["a4"]);
+});
+
+test("a route checks its providers together, reads chain time once, and reports them in rank order", async () => {
+  const Q = "0x00000000000000000000000000000000000000cc" as Address;
+  const labels = new Map<Address, string | null>([[P, null], [Q, null]]);
+  const started: Address[] = [];
+  const releases: (() => void)[] = [];
+  let nowReads = 0;
+  const alarms = { refresh: async () => {}, open: () => [], covers: () => true, coversIntent: () => true, onInvalidate: () => {}, onRaised: () => {} };
+  const verify = {
+    client: new Proxy({}, { get: () => () => assert.fail("no chain read expected") }) as never,
+    universalResolver: P,
+    rootName: "ether8.eth",
+    identityRegistry: P,
+    // a check is held at its first step until the test lets it go, so the two overlap or they do not
+    directory: {
+      labelOf: (provider: Address) => {
+        started.push(provider);
+        return new Promise<string | null>((done) => releases.push(() => done(labels.get(provider) ?? null)));
+      },
+      agentIdOf: async () => 1n,
+    },
+    alarms,
+    consents: new ConsentCache(),
+    now: async () => (nowReads++, 0n),
+  };
+  const config = { rpcUrl: "http://unused", universalResolver: P };
+  const answer = {
+    state: "live" as const, name: "best.swap-eth-usd.ether8.eth", qualifier: "best", intent: "swap-eth-usd", family: "organic" as const,
+    holder: P, providers: [{ address: Q, weight: 6_000 }, { address: P, weight: 4_000 }], rankingRule: "r", epoch: 1n, validUntil: 1_000n, blockNumber: 1n, readAt: 0n,
+  };
+  const cache = new ResolveCache(config, { read: async () => answer, clock: () => 0 });
+  const routed = route({ intent: "swap-eth-usd", resolver: config, cache, verify, breaker: new CircuitBreaker(), call: async (t) => t });
+  while (started.length < 2) await new Promise((done) => setImmediate(done));
+  assert.deepEqual(started, [Q, P], "the second check began before the first ended");
+  releases.reverse().forEach((release) => release()); // the lower-ranked one ends first
+  const result = await routed;
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.attempts.map((a) => a.provider), [Q, P], "attempts follow the ranking, not the order of completion");
+  assert.equal(nowReads, 1, "one chain time for the route");
+});
+
+test("a cached answer the chain's time finds expired is dropped, and the route reads once more instead of failing", async () => {
+  const alarms = { refresh: async () => {}, open: () => [], covers: () => true, coversIntent: () => true, onInvalidate: () => {}, onRaised: () => {} };
+  let chainTime = 0n;
+  let reads = 0;
+  const verify = {
+    client: new Proxy({}, { get: () => () => assert.fail("no chain read expected") }) as never,
+    universalResolver: P,
+    rootName: "ether8.eth",
+    identityRegistry: P,
+    directory: { labelOf: async () => null, agentIdOf: async () => 1n },
+    alarms,
+    consents: new ConsentCache(),
+    now: async () => chainTime,
+  };
+  const config = { rpcUrl: "http://unused", universalResolver: P };
+  const answer = (validUntil: bigint) => ({
+    state: "live" as const, name: "best.swap-eth-usd.ether8.eth", qualifier: "best", intent: "swap-eth-usd", family: "organic" as const,
+    holder: P, providers: [{ address: P, weight: 10_000 }], rankingRule: "r", epoch: 1n, validUntil, blockNumber: 1n, readAt: 0n,
+  });
+  // the first read is valid until 1000; once the chain is there, the next one, valid until 5000
+  const cache = new ResolveCache(config, { read: async () => answer(reads++ === 0 ? 1_000n : 5_000n), clock: () => 0 });
+  const go = () => route({ intent: "swap-eth-usd", resolver: config, cache, verify, breaker: new CircuitBreaker(), call: async (t) => t });
+  const check = (r: Awaited<ReturnType<typeof go>>) => (r.attempts[0].outcome === "refused" ? r.attempts[0].check : r.attempts[0].outcome);
+
+  chainTime = 10n;
+  assert.equal(check(await go()), "name", "the provider has no name here: the check after validity");
+  assert.equal(check(await go()), "name");
+  assert.equal(reads, 1, "kept while the chain says it is valid");
+
+  chainTime = 1_000n; // validUntil, by the block's time, though the cache's own clock never moved
+  const third = await go();
+  assert.equal(check(third), "name", "refused for the provider's name, not for an expired answer: it was read again");
+  assert.equal(third.attempts.length, 1, "and only the second pass is reported");
+  assert.equal(reads, 2);
+  await go();
+  assert.equal(reads, 2, "the fresh answer is kept");
+
+  // an answer that is expired when freshly read is refused, once, and not read in a loop
+  reads = 0;
+  const stale = new ResolveCache(config, { read: async () => (reads++, answer(500n)), clock: () => 0 });
+  chainTime = 1_000n;
+  const refused = await route({ intent: "swap-eth-usd", resolver: config, cache: stale, verify, breaker: new CircuitBreaker(), call: async (t) => t });
+  assert.equal(check(refused), "valid_until");
+  assert.equal(reads, 1, "nothing was cached to be doubted: one read, one refusal");
+});
+
+test("the directory's name load that failed is tried again by the next call, and shared while it runs", async () => {
+  let blockReads = 0;
+  const client = {
+    getBlockNumber: async () => {
+      if (blockReads++ === 0) throw new Error("rpc down");
+      return 10n;
+    },
+    getLogs: async () => [],
+    getEnsAddress: async () => P,
+  };
+  const directory = chainDirectory(client as never, { providerBook: P, identityRegistry: P, universalResolver: P, rootName: "ether8.eth", fromBlock: 1n, labels: ["alpha"] });
+  // two callers at once share the one failing load
+  const both = await Promise.allSettled([directory.labelOf(P), directory.labelOf(P)]);
+  assert.deepEqual(both.map((r) => r.status), ["rejected", "rejected"]);
+  assert.equal(blockReads, 1);
+  assert.equal(await directory.labelOf(P), "alpha", "the next call loads again");
+  assert.equal(await directory.labelOf(P), "alpha");
+  assert.equal(blockReads, 2, "and keeps what it loaded");
 });
