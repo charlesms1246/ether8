@@ -64,7 +64,7 @@ const nextConfig: NextConfig = {
   },
   // The repo's own packages ship TypeScript source; they are installed as copies (.npmrc
   // install-links) and compiled here, so their logic is reused, not duplicated.
-  transpilePackages: ["@ether8/names", "@ether8/ensip28", "@ether8/sdk", "@ether8/connector"],
+  transpilePackages: ["@ether8/names", "@ether8/ensip28", "@ether8/sdk", "@ether8/connector", "@ether8/signals", "@ether8/indexer"],
   // lib/tree.ts hashes the bundled dictionary file to compare it with the hash pinned on chain.
   outputFileTracingIncludes: { "/*": ["./node_modules/@ether8/names/dictionary.json"] },
   partialPrefetching: true,
