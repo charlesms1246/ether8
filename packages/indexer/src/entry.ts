@@ -34,7 +34,23 @@ export type Entry = {
    * Activity read from the chain: logs emitted by the address in `blocks` blocks ending at `toBlock`.
    * Scope "venue": the entry has no address and these are its venue's numbers on the same chain.
    */
-  activity?: { blocks: number; logs: number; toBlock: number; scope: "self" | "venue" };
+  activity?: { blocks: number; logs: number; toBlock: number; scope: "self" | "venue" | "service" };
+  /**
+   * The service contracts found for this deployment (pools, vaults, routers, factories) that were in
+   * use in the window: transactions sent to each, logs emitted by it. Their addresses come from the
+   * protocol's DefiLlama adapter file, so an address can belong to a partner: `livenessBasis` says only
+   * what was measured on them.
+   */
+  services?: { address: string; kind: "pool" | "vault" | "contract"; txs: number; logs: number; logBlocks: number }[];
+  /**
+   * What an on-chain entry's activity was measured on: transactions to a service contract, logs from
+   * one, only the protocol token's logs, or nothing. `status` is "live" only for the first two.
+   */
+  livenessBasis?: "service-transactions" | "service-logs" | "token-logs" | "none";
+  /** "venue" for a pool, which has no contract of its own: the basis is its venue's. */
+  livenessScope?: "entry" | "venue";
+  /** The transaction window the basis was read over. */
+  livenessWindow?: { txBlocks: number; toBlock: number };
   /** 0–10000, see `activityScore` in sources/onchain.ts. */
   activityScore?: number;
   /** An ERC-8004 agent (source "agents"); `address` is its identity registry. */
