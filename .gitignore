@@ -6,7 +6,8 @@
 *.md
 !/README.md
 !/FEEDBACK.md
-!/AI_USAGE.md
+!/ENS.md
+!/UNISWAP.md
 
 # dependencies
 /node_modules
