@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { getAddress } from "viem";
 import { getTextGuarded } from "../src/http.ts";
 import { normaliseOnchain, onchainItems } from "../src/sources/onchain.ts";
 import {
@@ -127,6 +128,8 @@ test("services are attached to the largest protocols and their pools, and decide
     return new Response("n/a", { status: 402 });
   }) as typeof fetch;
   const adapters: Record<string, string> = { "uni/index.js": `${POOL} ${ROUTER} ${USDC} ${NOCODE}`, "vaulty/index.js": `${VAULT} ${QUIET}` };
+// two protocols naming the same busy contract: neither may count it
+const BORROWED = "0x514910771AF9Ca656af840dff83E8264EcF986CA";
   const reader = fakeReader();
   const items = await onchainItems(100, {
     reader: () => reader,
@@ -182,3 +185,36 @@ test("without the services option nothing changes except that the basis says wha
   assert.equal(uni.status, "listed");
   assert.equal(uni.livenessBasis, "token-logs");
 });
+
+test("an address two protocols both name counts for neither, and a protocol keeps its ten busiest", async () => {
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = String(input);
+    if (url === "https://api.llama.fi/protocols") return Response.json(protocols);
+    if (url === "https://yields.llama.fi/pools") return Response.json(pools);
+    return new Response("n/a", { status: 402 });
+  }) as typeof fetch;
+  // two protocols naming the same busy contract: neither may count it
+  const BORROWED = "0x514910771AF9Ca656af840dff83E8264EcF986CA";
+  const many = Array.from({ length: 14 }, (_, i) => getAddress(`0x${(i + 1).toString(16).padStart(40, "c")}` as `0x${string}`));
+  const base = fakeReader();
+  const reader: ServiceReader = {
+    ...base,
+    logCounts: async (_c, addresses) => new Map(addresses.map((a) => [a, many.includes(a as `0x${string}`) ? 2 + many.indexOf(a as `0x${string}`) : 4] as [string, number])),
+    traits: async (_c, addresses) => new Map(addresses.map((a) => [a, { erc20: false, vault: false, pool: true }] as [string, Traits])),
+    txCounts: async () => ({ counts: new Map(), toBlock: 9000 }),
+  };
+  const files: Record<string, string> = {
+    "uni/index.js": `${POOL} ${BORROWED} ${many.join(" ")}`,
+    "vaulty/index.js": `${VAULT} ${BORROWED}`,
+  };
+  const items = await onchainItems(100, {
+    reader: () => reader,
+    services: { reader: () => reader, fetchText: async (u) => files[u.split("/projects/")[1]] ?? null, top: 3 },
+  });
+  const [uni, vaulty] = items;
+  const addresses = (i: typeof uni) => (i.kind === "protocol" ? (i.services ?? []).map((s) => s.address) : []);
+  assert.ok(!addresses(uni).includes(BORROWED) && !addresses(vaulty).includes(BORROWED));
+  assert.ok(uni.kind === "protocol" && (uni.services?.length ?? 0) <= 10);
+  assert.ok(uni.kind === "protocol" && uni.services!.length === 10, "the ten busiest of the fifteen");
+});
+

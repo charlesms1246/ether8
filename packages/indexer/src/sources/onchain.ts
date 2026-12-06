@@ -135,6 +135,8 @@ function basisFor(services: Service[], token: Activity | undefined): LivenessBas
   return token && token.logs > 0 ? "token-logs" : "none";
 }
 
+/** What a protocol may count: its busiest few, so a long adapter list cannot pad it. */
+const MAX_SERVICES = 10;
 const TOP_SERVICES = 3;
 /** The busiest few, by transactions and then logs. */
 function topServices(services: Service[]): Service[] {
@@ -399,7 +401,9 @@ export async function onchainItems(limit: number, deps: OnchainDeps): Promise<On
 /**
  * Finds the service contracts of the `top` largest protocols (by TVL on each chain) from their
  * adapter files, reads which are in use, and sets `services` on those protocols and `venueServices`
- * on the pools of their venues. Protocols beyond `top`, or without an adapter file, keep `services`
+ * on the pools of their venues. An address named by more than one protocol's adapter is dropped for all
+ * of them. Limit of the selector probe: a proxy whose fallback answers every call with data reads as a
+ * pool. Protocols beyond `top`, or without an adapter file, keep `services`
  * undefined: not looked for, which the basis (`token-logs` or `none`) shows.
  */
 async function attachServices(
@@ -421,12 +425,22 @@ async function attachServices(
       bySlug.set(p.slug, own);
       for (const a of own) candidates.add(a);
     }
+    // An adapter is text anyone can propose: an address that two protocols both name is not counted
+    // for either (one could borrow the other's traffic), and a protocol keeps its busiest few.
+    const named = new Map<string, number>();
+    for (const own of bySlug.values()) for (const a of new Set(own)) named.set(a, (named.get(a) ?? 0) + 1);
+    const shared = new Set([...named].filter(([, n]) => n > 1).map(([a]) => a));
+    for (const a of shared) candidates.delete(a);
     const started = Date.now();
     const reading = await readServices(reader, chain.id, [...candidates]);
     log?.(`onchain: chain ${chain.id}: ${candidates.size} adapter addresses, ${reading.services.size} service contracts in use, read in ${((Date.now() - started) / 1000).toFixed(1)} s`);
     const venue = new Map<string, Service[]>();
     for (const p of protocols) {
-      const own = (bySlug.get(p.slug) ?? []).flatMap((a) => reading.services.get(a) ?? []);
+      const own = (bySlug.get(p.slug) ?? [])
+        .filter((a) => !shared.has(a))
+        .flatMap((a) => reading.services.get(a) ?? [])
+        .sort((a, b) => b.txs - a.txs || b.logs - a.logs)
+        .slice(0, MAX_SERVICES);
       p.services = own;
       p.serviceWindow = { txBlocks: reading.txBlocks, toBlock: reading.toBlock };
       venue.set(p.slug, own);
