@@ -56,7 +56,7 @@ const ETH_USDC_TICK_SPACING = 10;
 
 /** Sepolia can need far more than a bare estimate: take the node's figure and add half, as the
  *  agents do, up to what a block can hold. */
-async function paddedGas(client: PublicClient, call: Parameters<PublicClient["estimateContractGas"]>[0]) {
+export async function paddedGas(client: PublicClient, call: Parameters<PublicClient["estimateContractGas"]>[0]) {
   const [estimate, block] = await Promise.all([client.estimateContractGas(call), client.getBlock()]);
   const gas = (estimate * 3n) / 2n;
   return gas < block.gasLimit ? gas : block.gasLimit;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live M6 auction run on the deployed tree, step by step. Load .env first.
+# The live M6 auction run on the deployed tree, step by step. Load .env, then the secrets: set -a; . ./.env; . ~/.config/ether8/secrets.env; set +a.
 #
 # Usage: ./m6-live.sh [--dry-run] [--operators] [intent] [alpha-index] [beta-index]   (swap-eth-usd 1 2)
 #
