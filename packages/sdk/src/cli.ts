@@ -1,6 +1,9 @@
 // The buyer's command line.
 //
-//   node src/cli.ts buy --intent swap-eth-usd --request '{"amount":"1"}' --max-eth 0.001 [--hook 0x…]
+//   node src/cli.ts buy --intent swap-eth-usd --max-eth 0.001 [--hook 0x…] --request \
+//     '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"quote_swap","arguments":{"amountInWei":"1000000000000000"}}}'
+//     The request is what the provider answers: an MCP tool call, at most 1,024 bytes, with the
+//     amount in wei (at most 1 ETH). Anything else is answered with a signed JSON-RPC error.
 //   node src/cli.ts deliver-fetch --order 0x… --record '<json from buy>' --endpoint <agent-endpoint[mcp]>
 //   node src/cli.ts release --order 0x… --record '<json from buy>' --response 0x… --provider-sig 0x…
 //   node src/cli.ts dispute --order 0x… --record '<json from buy>'
@@ -134,7 +137,7 @@ async function main() {
   } else if (command === "refund") {
     console.log(json({ txHash: await refund(order()) }));
   } else {
-    throw new Error("usage: cli.ts buy|release|dispute|refund|route …");
+    throw new Error("usage: cli.ts buy|deliver-fetch|release|dispute|refund|route …");
   }
 }
 
