@@ -158,6 +158,31 @@ export function BidPanel({
 
   // The connector decides: a bid it would not prepare comes back refused, with its reasons.
   const ready = !!account && onSepolia && amountUnits !== null && amountUnits > 0n && PRICE.test(maxPrice.trim());
+
+  // Signed out, the panel says only what to do and why.
+  if (!account) {
+    return (
+      <section className="bid-panel" aria-labelledby="bid-title">
+        <h2 id="bid-title">Bid for featured.{intent}</h2>
+        <p className="bid-why">Only a listed provider&rsquo;s wallet can bid. It signs the bid itself; Ether8 never holds a key.</p>
+        <button type="button" className="button full" onClick={signIn}>
+          Sign in to bid
+        </button>
+      </section>
+    );
+  }
+
+  // One line: eligible, or the first reason it is not. The full list is under Details.
+  const failing = checks.find((c) => c.ok === false);
+  const unknown = checks.find((c) => c.ok === null && c !== priceRow);
+  const status = failing
+    ? { tone: "bad", text: `Not eligible: ${failing.why || failing.label.toLowerCase()}` }
+    : hook.state === "loading"
+      ? { tone: "unknown", text: "Checking eligibility…" }
+      : unknown
+        ? { tone: "unknown", text: `Not fully checked: ${unknown.why || unknown.label.toLowerCase()}` }
+        : { tone: "ok", text: "Eligible to bid" };
+
   return (
     <section className="bid-panel" aria-labelledby="bid-title">
       <h2 id="bid-title">Bid for featured.{intent}</h2>
@@ -167,55 +192,57 @@ export function BidPanel({
       </div>
       <div className="field">
         <label htmlFor="bid-price">Max price ({fmt.symbol} per unit)</label>
-        <input id="bid-price" inputMode="decimal" autoComplete="off" value={maxPrice} placeholder={clearingQ96 !== null ? `above ${q96ToPrice(clearingQ96, fmt.unitDecimals, fmt.currencyDecimals)}` : ""} onChange={(e) => setMaxPrice(e.target.value)} aria-describedby="bid-snap" />
-        <p id="bid-snap" className="hint">
-          {snapped !== null ? `Snapped to the tick: ${q96ToPrice(snapped, fmt.unitDecimals, fmt.currencyDecimals)}` : maxPrice.trim() ? (PRICE.test(maxPrice.trim()) ? "The connector snaps it to the auction's tick." : "Not a price") : "Rounded down to the auction's tick."}
-        </p>
+        <input id="bid-price" inputMode="decimal" autoComplete="off" value={maxPrice} placeholder={clearingQ96 !== null ? `above ${q96ToPrice(clearingQ96, fmt.unitDecimals, fmt.currencyDecimals)}` : ""} onChange={(e) => setMaxPrice(e.target.value)} aria-describedby={maxPrice.trim() ? "bid-snap" : undefined} />
+        {maxPrice.trim() ? (
+          <p id="bid-snap" className="hint">
+            {snapped !== null ? `Snapped to the tick: ${q96ToPrice(snapped, fmt.unitDecimals, fmt.currencyDecimals)}` : PRICE.test(maxPrice.trim()) ? "Snapped to the auction’s tick by the connector." : "Not a price"}
+          </p>
+        ) : null}
       </div>
 
-      <h3 className="checks-title">Eligibility</h3>
-      <p className="hint checks-source" aria-live="polite">
-        {fromHook ? (
-          <>
-            From the connector&rsquo;s check_eligibility for sale {hook.e.saleEpoch}: {hook.e.eligible ? "the hook would admit this bid" : "the hook would turn this bid away"}.{" "}
-          </>
-        ) : hook.state === "refused" ? (
-          <>
-            The connector did not run the hook&rsquo;s checks: {hook.reason} <span className="mono">({hook.code})</span>. Shown below is what this page read.{" "}
-          </>
-        ) : hook.state === "error" ? (
-          <>The connector could not be asked: {hook.text}. Shown below is what this page read. </>
-        ) : hook.state === "loading" ? (
-          <>Asking the connector&rsquo;s check_eligibility… </>
-        ) : (
-          <>What this page read on chain; signed in, the connector runs the hook&rsquo;s own checks. </>
-        )}
-        {account && hook.state !== "loading" ? (
-          <button type="button" className="link-button" onClick={() => setAgain((n) => n + 1)}>
-            Check again
-          </button>
-        ) : null}
+      <p className={`bid-status check-${status.tone}`} aria-live="polite">
+        <span className="check-mark" aria-hidden="true">
+          {status.tone === "ok" ? "✓" : status.tone === "bad" ? "✕" : "·"}
+        </span>
+        <span>{status.text}</span>
       </p>
-      <ul className="checks" data-source={fromHook ? "connector" : "page"}>
-        {checks.map((c) => (
-          <li key={c.label} className={c.ok === null ? "check-unknown" : c.ok ? "check-ok" : "check-bad"}>
-            <span className="check-mark" aria-hidden="true">
-              {c.ok === null ? "·" : c.ok ? "✓" : "✕"}
-            </span>
-            <span>
-              {c.label}
-              <span className="sr-only">: {c.ok === null ? "not known" : c.ok ? "met" : "not met"}</span>
-              {c.why ? <span className="check-why">{c.why}</span> : null}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <details className="bid-details">
+        <summary>Details</summary>
+        <p className="hint checks-source">
+          {fromHook ? (
+            <>From the connector&rsquo;s check_eligibility for sale {hook.e.saleEpoch}. </>
+          ) : hook.state === "refused" ? (
+            <>
+              The connector did not run the hook&rsquo;s checks: {hook.reason} <span className="mono">({hook.code})</span>. Shown is what this page read.{" "}
+            </>
+          ) : hook.state === "error" ? (
+            <>The connector could not be asked: {hook.text}. Shown is what this page read. </>
+          ) : (
+            <>What this page read on chain. </>
+          )}
+          {hook.state !== "loading" ? (
+            <button type="button" className="link-button" onClick={() => setAgain((n) => n + 1)}>
+              Check again
+            </button>
+          ) : null}
+        </p>
+        <ul className="checks" data-source={fromHook ? "connector" : "page"}>
+          {checks.map((c) => (
+            <li key={c.label} className={c.ok === null ? "check-unknown" : c.ok ? "check-ok" : "check-bad"}>
+              <span className="check-mark" aria-hidden="true">
+                {c.ok === null ? "·" : c.ok ? "✓" : "✕"}
+              </span>
+              <span>
+                {c.label}
+                <span className="sr-only">: {c.ok === null ? "not known" : c.ok ? "met" : "not met"}</span>
+                {c.why ? <span className="check-why">{c.why}</span> : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
 
-      {!account ? (
-        <button type="button" className="button full" onClick={signIn}>
-          Sign in to bid
-        </button>
-      ) : !onSepolia ? (
+      {!onSepolia ? (
         <button type="button" className="button full" onClick={switchToSepolia}>
           Switch to Sepolia
         </button>
@@ -225,7 +252,6 @@ export function BidPanel({
         </button>
       )}
       <StepProgress run={run} done="The bid is placed." />
-      <p className="hint">Your wallet signs and sends each step, in order. Ether8 never holds a key or moves funds.</p>
     </section>
   );
 }

@@ -30,6 +30,9 @@
   --blob-a: #a9b4f2; /* periwinkle */
   --blob-b: #9fd8cf; /* soft teal */
   --blob-c: #f5c6a5; /* pale peach */
+  /* The light veil under text that sits on the board edge to edge (footer, status line). */
+  --veil-alpha: 0.9;
+  --veil: rgb(255 255 255 / var(--veil-alpha));
 
   /* An 8 px grid. */
   --s1: 0.5rem;
@@ -79,6 +82,8 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  /* The footer's full-width veil is 100vw wide; it never adds a sideways scroll. */
+  overflow-x: clip;
 }
 
 a {
@@ -352,6 +357,15 @@ main,
   padding-top: var(--s4);
   padding-bottom: var(--s4);
 }
+/* A full-width light strip, so the footer's small text never sits on a blob or a lit cell. */
+.site-footer::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(50% - 50vw);
+  z-index: -1;
+  background: var(--veil);
+  border-top: 1px solid var(--line);
+}
 .site-footer p {
   margin: 0;
   max-width: 36rem;
@@ -408,29 +422,6 @@ main,
   border-color: var(--accent);
   box-shadow: 0 0 0 6px var(--halo), 0 0 40px 4px var(--halo);
 }
-.chain-select {
-  min-height: 2.25rem;
-  max-width: 9.5rem;
-  padding: 0 2rem 0 0.875rem;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--fg);
-  background-color: var(--surface);
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 1rem center, right 0.75rem center;
-  background-size: 0.25rem 0.25rem;
-  background-repeat: no-repeat;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  appearance: none;
-  cursor: pointer;
-}
-.chain-select:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-.chain-select:focus-visible,
 .go:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -1156,15 +1147,6 @@ pre.proof {
   border-radius: 0.75rem;
   background: var(--bg);
 }
-.intent-picker select {
-  min-height: 2.5rem;
-  padding: 0 0.75rem;
-  font-size: 1.125rem;
-  color: var(--fg);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
 .term-stats {
   display: flex;
   flex-wrap: wrap;
@@ -1231,8 +1213,12 @@ pre.proof {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-self: flex-start;
   gap: 0.375rem;
   margin: var(--s1) 0 0;
+  padding: 0.125rem 0.75rem;
+  border-radius: 999px;
+  background: var(--veil);
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -1491,7 +1477,8 @@ table.dense td {
   .header-brand {
     display: none;
   }
-  .chain-select {
+  .chain-select .listbox-button,
+  .chain-select.listbox-native {
     max-width: 6.5rem;
   }
 }
@@ -1721,4 +1708,187 @@ table.dense td {
 .signal-list li {
   padding: var(--s1) 0;
   border-bottom: 1px solid var(--line);
+}
+
+/* Listbox (listbox.tsx): a pill button and a popup list in place of the native select. */
+.listbox {
+  position: relative;
+  flex: none;
+}
+.listbox-button,
+.listbox-native {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  min-height: 2.25rem;
+  padding: 0 0.75rem 0 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color var(--fade) ease;
+}
+/* The pre-hydration (and no-JavaScript) native select, drawn the same with a CSS caret. */
+.listbox-native {
+  padding-right: 2rem;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 1rem center, right 0.75rem center;
+  background-size: 0.25rem 0.25rem;
+  background-repeat: no-repeat;
+}
+.listbox-button:hover,
+.listbox-button[aria-expanded="true"] {
+  border-color: var(--line-strong);
+}
+.listbox-button:focus-visible,
+.listbox-native:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.listbox-button:disabled,
+.listbox-native:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.listbox-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.listbox-caret {
+  flex: none;
+  color: var(--muted);
+  transition: transform var(--fade) ease;
+}
+.listbox-button[aria-expanded="true"] .listbox-caret {
+  transform: rotate(180deg);
+}
+.listbox-popup {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  box-sizing: border-box;
+  min-width: 100%;
+  max-height: 16rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.1);
+  animation: appear var(--fade) ease-out;
+}
+.listbox-popup[hidden] {
+  display: none;
+}
+.listbox-option {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--fg);
+  white-space: nowrap;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.listbox-option.active {
+  background: var(--mark-bg);
+}
+.listbox-option[aria-selected="true"] {
+  font-weight: 600;
+}
+.listbox-option[aria-selected="true"]::after {
+  content: "✓";
+  margin-left: auto;
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .listbox-option.active {
+    outline: 2px solid Highlight;
+  }
+}
+.chain-select .listbox-button,
+.chain-select.listbox-native {
+  max-width: 9.5rem;
+}
+/* The auction's title selector: larger, in mono, opening to the right. */
+.intent-picker .listbox-button,
+.intent-picker .listbox-native {
+  min-height: 2.5rem;
+  font-family: var(--font-name);
+  font-size: 1.125rem;
+  border-radius: var(--radius);
+}
+.intent-picker .listbox-popup {
+  left: 0;
+  right: auto;
+}
+.intent-picker .listbox-option {
+  font-family: var(--font-name);
+  font-size: 1rem;
+}
+.intent-single {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+
+/* The search bar's own empty-field message, in place of the browser's bubble. */
+.field-error {
+  margin: var(--s1) 0 0;
+  color: var(--bad-fg);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* Bid panel: one status line; the full checklist under Details. */
+.bid-why {
+  margin: 0 0 var(--s1);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.bid-status {
+  display: flex;
+  gap: 0.5rem;
+  margin: var(--s2) 0 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.bid-status.check-bad {
+  color: var(--bad-fg);
+}
+.bid-status.check-ok {
+  color: var(--good-fg);
+}
+.bid-details {
+  margin: 0.25rem 0 var(--s1);
+  font-size: 0.875rem;
+}
+.bid-details summary {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bid-details summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.bid-details[open] summary {
+  margin-bottom: var(--s1);
 }
