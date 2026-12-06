@@ -33,6 +33,8 @@ export type Provider = {
   } | null;
   recordsError: string | null;
   accounts: AccountVerdict[];
+  /** How many accounts the ENSIP-28 list names; null when the records were not read. */
+  listed: number | null;
   accountsError: string | null;
   agent:
     | {
@@ -175,6 +177,7 @@ export async function readProviders(tree: Tree, { agents = true }: { agents?: bo
         records: null,
         recordsError: label ? null : "no claimed label, so no name to read",
         accounts: [],
+        listed: null,
         accountsError: null,
         agent: null,
         agentNote: null,
@@ -228,6 +231,7 @@ export async function readProviders(tree: Tree, { agents = true }: { agents?: bo
       // The proofs of every listed account and the agent record in one read; the registration in parallel.
       // A list longer than ENSIP-28's cap is refused whole, so its proofs are never read.
       const accounts = listedAccounts(first.data[listKey]);
+      provider.listed = accounts.length;
       const tooMany = accounts.length > MAX_ACCOUNTS;
       const proofKeys = tooMany ? [] : accounts.map((a) => `${listKey}[${a.toLowerCase()}]`);
       const [second, owner, uri] = await Promise.all([

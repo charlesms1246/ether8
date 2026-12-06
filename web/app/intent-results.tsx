@@ -4,6 +4,7 @@
 // spelling correction); nothing here ranks, picks or guesses.
 import { DICTIONARY } from "@ether8/names";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import type { Address } from "viem";
 import type { Answer } from "@ether8/sdk";
 import type { Result } from "@/lib/chain";
@@ -170,6 +171,14 @@ export async function IntentResults({
                         {name ? <NameLink name={name} label={short(name)} /> : <span className="muted">no provider name</span>}
                         <span className="result-what">
                           <Addr address={w.address} label={labels.get(w.address)} />
+                          {labels.get(w.address) ? (
+                            <>
+                              {" "}
+                              <Link className="small" href={`/providers/${labels.get(w.address)}`}>
+                                console<span className="sr-only"> of {labels.get(w.address)}</span>
+                              </Link>
+                            </>
+                          ) : null}
                           {row ? (
                             <span className="muted small">
                               {" "}

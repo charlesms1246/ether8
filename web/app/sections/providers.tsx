@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { liveProviders } from "@/lib/live";
 import { Addr, Amount, Badge, NameLink, Section, Unavailable, time } from "../ui";
 
@@ -22,6 +23,11 @@ export async function ProvidersSection() {
                 <h3 id={`p-${p.address}`}>
                   {p.name ? <NameLink name={p.name} /> : <span className="muted">unnamed provider</span>}
                 </h3>
+                {p.label ? (
+                  <p className="small">
+                    <Link href={`/providers/${p.label}`}>Open the provider console<span className="sr-only"> of {p.label}</span></Link>
+                  </p>
+                ) : null}
                 <p>
                   <Addr address={p.address} /> <Badge tone={p.status === "claimed" ? "good" : "neutral"}>{p.status}</Badge>{" "}
                   <span className="muted small">

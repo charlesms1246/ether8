@@ -14,6 +14,7 @@
     "@anthropic-ai/sdk": "^1.17.0",
     "@ether8/connector": "file:../packages/connector",
     "@ether8/ensip28": "file:../packages/ensip28",
+    "@ether8/indexer": "file:../packages/indexer",
     "@ether8/names": "file:../packages/names",
     "@ether8/sdk": "file:../packages/sdk",
     "@modelcontextprotocol/sdk": "^1.32.2",
