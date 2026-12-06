@@ -9,6 +9,10 @@
 #            already deployed, or a second one is deployed. The block the run began at is kept in
 #            broadcast/ and reused: claims made before the resume are indexed from there.
 #
+# The log goes to broadcast/ as well (`forge build --force` clears out/). Each opt-in step is one
+# transaction, repeated when the provider's nonce moved because its agent sent from the same key;
+# so are spawning, sealing and claiming. The log omits the RPC URL and is readable by its owner only.
+#
 # Needs SEARCH_GATEWAY_URLS and SEARCH_GATEWAY_SIGNER (placeholders in a dry run) and the indexer's
 # packages installed. CRAWL_ARGS changes what is indexed. ANVIL may name another path to anvil.
 set -euo pipefail
@@ -23,6 +27,12 @@ case "${1:-}" in
   --dry-run) dry=1 && shift ;;
   --resume) resume=1 && shift ;;
 esac
+# kept apart from out/, which a forge build clears; readable by this user only, and without the
+# RPC URL, which cast and forge print in their connection errors
+mkdir -p broadcast
+umask 077
+log="broadcast/redeploy-${ENS_TREE_SALT//[^A-Za-z0-9._-]/_}-$([ -n "$dry" ] && echo dry-run || echo live).log"
+exec > >(while IFS= read -r line; do printf '%s\n' "${line//"$SEPOLIA_RPC_URL"/<rpc url>}"; done | tee -a "$log") 2>&1
 intent=${1:?name the intent}
 shift
 [ $# -gt 0 ] || die "name at least one provider as label:mnemonic-index:agent-id"
@@ -105,15 +115,27 @@ fi
 ETHER8_FROM_BLOCK=$(<"$record")
 export ETHER8_FROM_BLOCK
 
+# a step that failed because the key's nonce moved is sent again; each is safe to repeat
+retry() {
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    "$@" && return
+    echo "redeploy: attempt $attempt failed: $*" >&2
+    sleep 5
+  done
+  die "gave up: $*"
+}
+
 echo "== 1, 2, 5: tree, books, awarder and sponsored market"
 # one step: the awarder takes the market as its sponsor before the ranker owns it
 step
 step --sig "intent(string)" "$intent"
 for provider in "${providers[@]}"; do
   IFS=: read -r label index agent <<<"$provider"
-  step --sig "spawn(string,uint32)" "$label" "$index"
-  step --sig "records(string,uint32,uint256)" "$label" "$index" "$agent"
-  step --sig "claim(string,uint32,string)" "$label" "$index" "$intent"
+  # these send from the providers' keys, which their agents use too
+  retry step --sig "spawn(string,uint32)" "$label" "$index"
+  retry step --sig "records(string,uint32,uint256)" "$label" "$index" "$agent"
+  retry step --sig "claim(string,uint32,string)" "$label" "$index" "$intent"
 done
 
 echo "== 3: search resolver and index root"
@@ -144,7 +166,10 @@ export_lines "$routed"
 echo "== 7: providers opt in"
 for provider in "${providers[@]}"; do
   IFS=: read -r _ index _ <<<"$provider"
-  router --sig "optIn(uint32)" "$index"
+  retry router --sig "fundBonds(uint32)" "$index"
+  retry router --sig "approveBonds(uint32)" "$index"
+  retry router --sig "optIn(uint32,string)" "$index" "$intent"
+  retry router --sig "optIn(uint32,string)" "$index" "featured.$intent"
 done
 
 echo
