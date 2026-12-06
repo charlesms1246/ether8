@@ -1,3 +1,4 @@
 {
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "installCommand": "rm -rf node_modules/@ether8 && npm install"
 }
