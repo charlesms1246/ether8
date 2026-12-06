@@ -74,3 +74,7 @@ From building Ether8 on Ethereum Sepolia in December 2026. Ether8 sells agent se
 - **CCIP-Read and verification.** viem's `client.call` follows `OffchainLookup`. An ENSIP-28 verifier that uses it can be sent to an attacker's URL by a contract wallet. We use raw `eth_call`. A warning in the ENSIP-28 text or the docs would help other implementers.
 - **A wildcard resolver at the root.** Clients that resolve with plain `eth_call` throw on `OffchainLookup` from a CCIP-Read root resolver. Our SDK treats it as unresolved unless search is enabled.
 - **Agent ENSIPs.** ENSIP-25, ENSIP-26 and ENSIP-31 records carry no expiry and no signature; only ENSIP-28 has both. For agents paying agents, a stale endpoint or payment preference is a redirection risk if write rights leak.
+- **Resolution latency, measured** (Sepolia through a public RPC, n=30 each, 2026-12-06):
+  - Resolving a canonical title takes 451 ms at p50, and a misspelt name, through CCIP-Read and the gateway, takes 2,085 ms. A cached answer, kept only until the record's `validUntil` in chain time, costs a map lookup.
+  - The full route an agent runs before paying (resolve, then ENS and ENSIP-28 checks for each provider) took 2,434 ms at p50 when providers were checked in turn and 1,260 ms when checked concurrently. That is 1.93 times faster, measured in one interleaved run.
+  - The provider checks, not the name lookup, dominate. ENS reads that clients repeat for every provider (the block time, the registry walk) are worth batching.
