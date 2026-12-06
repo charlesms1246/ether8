@@ -1,9 +1,11 @@
 // Container entry point. Every setting comes from the environment.
-import { createPublicClient, encodeFunctionData, erc20Abi, http, parseAbi } from "viem";
+import { createPublicClient, encodeFunctionData, erc20Abi, http, parseAbi, toHex, verifyTypedData } from "viem";
+import { namehash, packetToBytes } from "viem/ens";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { Agent, setGlobalDispatcher } from "undici";
-import { paddedGas } from "../../src/wallet.ts";
+import { gasLimit, paddedGas } from "../../src/wallet.ts";
+import { type AdminRequest, admin, adminDomain, adminMessage, adminTypes } from "./admin.ts";
 import { broadcaster, fundedBy, selfSettlement } from "./chain.ts";
 import { delivery } from "./deliver.ts";
 import { hookOrders, routeHookAbi } from "./hook.ts";
@@ -50,6 +52,49 @@ function orderDelivery(hook: `0x${string}`) {
   return delivery({ label, account, chainId: sepolia.id, hook, orders, quote });
 }
 
+/** The operator's calls, when `ADMIN_ADDRESS` names who may make them. */
+function operatorCalls(hook: `0x${string}`, operator: `0x${string}`) {
+  const name = `${label}.providers.${env("ROOT_LABEL")}.eth`;
+  const universalResolverAddress = hex(env("ENS_UNIVERSAL_RESOLVER"));
+  const resolver = async () => {
+    const found = await client.getEnsResolver({ name, universalResolverAddress });
+    if (!found) throw new Error(`${name} has no resolver`);
+    return found;
+  };
+  return admin({
+    label,
+    hook,
+    usdc,
+    operator,
+    provider: account.address,
+    chainId: sepolia.id,
+    dnsName: toHex(packetToBytes(name)),
+    resolver,
+    readData: async (key) =>
+      client.readContract({
+        address: await resolver(),
+        abi: parseAbi(["function data(bytes32 node, string key) view returns (bytes)"]),
+        functionName: "data",
+        args: [namehash(name), key],
+      }),
+    // the operator is an account with a key: nothing is asked of any node
+    verify: (message: AdminRequest, signature) =>
+      verifyTypedData({
+        address: operator,
+        domain: adminDomain(sepolia.id),
+        types: adminTypes,
+        primaryType: "Admin",
+        message: adminMessage(message),
+        signature,
+      }),
+    send: async (to, data) => {
+      const [estimate, block] = await Promise.all([client.estimateGas({ account, to, data }), client.getBlock()]);
+      return transactions.send(to, data, gasLimit(estimate, block.gasLimit));
+    },
+    now: () => Date.now() / 1000,
+  });
+}
+
 providerServer({
   label,
   account,
@@ -66,6 +111,7 @@ providerServer({
   settlement: selfSettlement(client, sepolia, account, transactions),
   quote,
   deliver: process.env.ROUTE_HOOK ? orderDelivery(hex(process.env.ROUTE_HOOK)) : undefined,
+  admin: process.env.ROUTE_HOOK && process.env.ADMIN_ADDRESS ? operatorCalls(hex(process.env.ROUTE_HOOK), hex(process.env.ADMIN_ADDRESS)) : undefined,
   // one epoch
   replayMs: Number(env("EPOCH_SECONDS")) * 1000,
   dropMs: DROP_MS,
