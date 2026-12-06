@@ -1,7 +1,12 @@
 // Search as resolution: a query is tokenised into its canonical name, which is read live
 // through the Universal Resolver. Nothing is cached and nothing is assumed.
+//
+// A name with no record on chain is sent by the root's search resolver to its gateway
+// (CCIP-Read). By default that is not followed: the answer is `unresolved` with reason
+// `offchain`. With `search: true` the gateway is asked which canonical name it matches, and that
+// name is then resolved again on chain, with CCIP-Read off; only that second read can be `live`.
 import { checkAnswer } from "@ether8/names/answer";
-import { type Family, type NoMatch, parseName } from "@ether8/names";
+import { DICTIONARY, type Family, type NoMatch, parseName } from "@ether8/names";
 import {
   type Address,
   type Hex,
@@ -16,7 +21,7 @@ import {
   toHex,
   zeroAddress,
 } from "viem";
-import { namehash, packetToBytes } from "viem/ens";
+import { namehash, normalize, packetToBytes } from "viem/ens";
 
 const abi = parseAbi([
   "function resolve(bytes name, bytes data) view returns (bytes result, address resolver)",
@@ -25,6 +30,7 @@ const abi = parseAbi([
   "function data(bytes32 node, string key) view returns (bytes)",
   "function addr(bytes32 node) view returns (address)",
   "error ResolverNotFound(bytes name)",
+  "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)",
 ]);
 
 const TEXT_KEYS = ["status", "canonical", "root", "ranking", "rankingRule", "epoch", "search"] as const;
@@ -35,7 +41,12 @@ export type Config = {
   rpcUrl: string;
   /** The ENS Universal Resolver. */
   universalResolver: Address;
+  /** Follow the search gateway for a name with no record on chain. Off by default. */
+  search?: boolean;
 };
+
+/** The name has no record on chain: its resolver asked for an off-chain lookup. */
+export class OffchainLookupError extends Error {}
 
 export type Refusal =
   | "canonical_mismatch"
@@ -48,8 +59,11 @@ export type Refusal =
 export type Answer =
   /** The query has no single reading; nothing was looked up. */
   | { state: "no_match"; reason: NoMatch }
-  /** No record, or the default one. It never carries an address. */
-  | { state: "unresolved"; name: string; search?: string }
+  /**
+   * No record, or the default one. It never carries an address. `offchain`: only the search
+   * gateway could answer, and it was not asked; `no_search_match`: it was asked and matched none.
+   */
+  | { state: "unresolved"; name: string; search?: string; reason?: "offchain" | "no_search_match" }
   /** Reserved, with no holder yet. */
   | { state: "pending"; name: string }
   /** A record that must not be acted on. */
@@ -67,6 +81,11 @@ export type Answer =
       /** Resolve again from this time; never pay on this answer at or after it. */
       validUntil: bigint;
       blockNumber: bigint;
+      /**
+       * Set when the name was found through search: the query the gateway matched to `name`, and
+       * the intent of that canonical name, for the caller to check against what it asked for.
+       */
+      matched?: { query: string; canonical: string; intent: string };
     };
 
 type Records = {
@@ -100,6 +119,9 @@ export async function readMulticall(
       error instanceof BaseError ? error.walk((e) => e instanceof ContractFunctionRevertedError) : null;
     if (revert instanceof ContractFunctionRevertedError && revert.data?.errorName === "ResolverNotFound") {
       return null;
+    }
+    if (revert instanceof ContractFunctionRevertedError && revert.data?.errorName === "OffchainLookup") {
+      throw new OffchainLookupError(`${name} is only answered off chain`);
     }
     // Anything else, transport faults included, is not an answer.
     throw error;
@@ -158,7 +180,42 @@ function decodeWeights(data: Hex | undefined): { address: Address; weight: numbe
 
 export async function resolve(query: string, config: Config): Promise<Answer> {
   const parsed = parseName(query);
-  if (!parsed.match) return { state: "no_match", reason: parsed.reason };
+  if (!parsed.match) {
+    // Only a name under the trusted root may be searched: any other name would be resolved by its
+    // own resolver, and that resolver's gateway could answer with any name of this tree.
+    const searchable = config.search && parsed.reason !== "invalid_name" && parsed.reason !== "untrusted_root";
+    return searchable ? search(query, config) : { state: "no_match", reason: parsed.reason };
+  }
+  const answer = await onChain(parsed, config);
+  return answer.state === "unresolved" && answer.reason === "offchain" && config.search ? search(parsed.name, config) : answer;
+}
+
+/**
+ * Asks the search gateway which canonical name `query` matches, then resolves that name on chain.
+ * The gateway only points: nothing it returns is used except the name, which must be a canonical
+ * name of this tree.
+ */
+async function search(query: string, config: Config): Promise<Answer> {
+  let normalized: string;
+  try {
+    normalized = normalize(query);
+  } catch {
+    return { state: "no_match", reason: "invalid_name" };
+  }
+  const below = normalized.endsWith(`.${DICTIONARY.root}`) ? normalized.slice(0, -DICTIONARY.root.length - 1).split(".") : [];
+  if (below.length < 1 || below.length > 2) return { state: "no_match", reason: "untrusted_root" };
+  query = normalized;
+  const client = createPublicClient({ transport: http(config.rpcUrl) });
+  let canonical: string | null;
+  canonical = await client.getEnsText({ name: query, key: "canonical", universalResolverAddress: config.universalResolver });
+  if (!canonical) return { state: "unresolved", name: query, reason: "no_search_match" };
+  const parsed = parseName(canonical);
+  if (!parsed.match || parsed.name !== canonical) return { state: "unresolved", name: query, reason: "no_search_match" };
+  const answer = await onChain(parsed, config);
+  return answer.state === "live" ? { ...answer, matched: { query, canonical, intent: answer.intent } } : answer;
+}
+
+async function onChain(parsed: Extract<ReturnType<typeof parseName>, { match: true }>, config: Config): Promise<Answer> {
   const { name, qualifier, intent, family } = parsed;
 
   // CCIP-Read stays off: an answer comes from chain state, never from a URL a contract names.
@@ -168,10 +225,17 @@ export async function resolve(query: string, config: Config): Promise<Answer> {
     return { block, records: await readRecords(client, config.universalResolver, name, block.number) };
   };
   // A load-balanced RPC can serve the call from a node that has not seen the block yet.
-  const { block, records } = await read().catch((error) => {
-    if (error instanceof Error && /(block|header) not found/i.test(error.message)) return read();
+  let fetched: Awaited<ReturnType<typeof read>>;
+  try {
+    fetched = await read().catch((error) => {
+      if (error instanceof Error && /(block|header) not found/i.test(error.message)) return read();
+      throw error;
+    });
+  } catch (error) {
+    if (error instanceof OffchainLookupError) return { state: "unresolved", name, reason: "offchain" };
     throw error;
-  });
+  }
+  const { block, records } = fetched;
   if (!records) return { state: "unresolved", name };
 
   const { text, data, addr } = records;
