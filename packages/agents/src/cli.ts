@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 import { type Address, createPublicClient, erc20Abi, http, parseAbi, toHex } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, paidCall, payer } from "./call.ts";
+import { POOL_ACCOUNT, PROBER_ACCOUNT, fundingPlan, paidCall, payer, topUp } from "./call.ts";
 import { type Prober, type ScoreBook, runProber } from "./prober.ts";
 import { contractSender } from "./wallet.ts";
 
@@ -31,6 +31,9 @@ const TIMEOUT_MS = 10_000;
 const MARGIN_SECONDS = 30;
 // Transfers prepared at once when funding, to stay within the RPC's rate limits.
 const FUND_BATCH = 20;
+// How long funding waits for the pool's transactions to be mined.
+const IDLE_CHECKS = 30;
+const IDLE_PAUSE_MS = 6_000;
 
 const env = (name: string): string => {
   const value = process.env[name];
@@ -89,18 +92,26 @@ if (command === "register") {
   const targets = fundingPlan(mnemonic, slot, next, Number(values.epochs), Number(option("payers")), amount, randomInt);
   console.log(`pool ${pool.address}: ${amount} to each of ${targets.length} payers from epoch ${next}`);
   const usdc = env("USDC_SEPOLIA") as Address;
-  const sent: PromiseSettledResult<unknown>[] = [];
-  for (let i = 0; i < targets.length; i += FUND_BATCH) {
-    const batch = targets.slice(i, i + FUND_BATCH);
-    sent.push(
-      ...(await Promise.allSettled(
-        batch.map((to) => send({ address: usdc, abi: erc20Abi, functionName: "transfer", args: [to, amount] })),
-      )),
-    );
-  }
-  const failed = sent.filter((r) => r.status === "rejected");
-  console.log(`${sent.length - failed.length} transfers sent, ${failed.length} failed`);
-  if (failed.length > 0) throw failed[0].reason;
+  const idle = async () => {
+    for (let i = 0; i < IDLE_CHECKS; i++) {
+      const [mined, pending] = await Promise.all(
+        (["latest", "pending"] as const).map((blockTag) =>
+          client.getTransactionCount({ address: pool.address, blockTag }),
+        ),
+      );
+      if (pending <= mined) return;
+      await delay(IDLE_PAUSE_MS);
+    }
+    throw new Error("the pool still has transactions on their way");
+  };
+  const funds = {
+    idle,
+    balance: (of: Address) => client.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [of] }),
+    transfer: (to: Address) => send({ address: usdc, abi: erc20Abi, functionName: "transfer", args: [to, amount] }),
+  };
+  const result = await topUp(targets, amount, funds, FUND_BATCH);
+  console.log(`${result.sent} transfers sent, ${result.unfunded.length} payers left unfunded`);
+  if (result.unfunded.length > 0) throw result.error;
 } else {
   await run();
 }

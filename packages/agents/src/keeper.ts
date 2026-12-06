@@ -14,7 +14,13 @@ export type KeeperChain = {
   publish(intent: string): Promise<void>;
 };
 
-export type Tick = { closed: bigint[]; published: string[]; failed: { intent: string; error: string }[] };
+export type Tick = {
+  closed: bigint[];
+  published: string[];
+  failed: { intent: string; error: string }[];
+  /** The chain's epoch once the previous one is closed and every intent is published for it. */
+  done?: bigint;
+};
 
 /** The name of the contract error behind a failed call, if that is why it failed. */
 export function revertName(error: unknown): string | undefined {
@@ -45,21 +51,13 @@ async function catchUp(chain: KeeperChain, closed: bigint[]) {
   }
 }
 
-/** Alive while something has succeeded within `staleMs`; a hang and repeated failure both end that. */
-export function liveness(now: () => number, staleMs: number) {
-  let last = now();
-  return {
-    beat: () => void (last = now()),
-    alive: () => now() - last < staleMs,
-  };
-}
-
 export async function tick(chain: KeeperChain, intents: readonly string[]): Promise<Tick> {
   const result: Tick = { closed: [], published: [], failed: [] };
   await catchUp(chain, result.closed);
   const current = await chain.currentEpoch();
   // A ranking is made from the previous epoch's scores.
   if ((await chain.lastClosed()) < current - 1n) return result;
+  let waiting = false;
   for (const intent of intents) {
     try {
       if ((await chain.publishedEpoch(intent)) === current) continue;
@@ -67,9 +65,38 @@ export async function tick(chain: KeeperChain, intents: readonly string[]): Prom
       result.published.push(intent);
     } catch (error) {
       const name = revertName(error);
-      if (name === "AlreadyPublished" || name === "ScoresNotReady") continue;
+      if (name === "AlreadyPublished") continue;
+      if (name === "ScoresNotReady") {
+        waiting = true;
+        continue;
+      }
       result.failed.push({ intent, error: name ?? (error instanceof Error ? error.message : String(error)) });
     }
   }
+  if (!waiting && result.failed.length === 0) result.done = current;
   return result;
+}
+
+export type Schedule = {
+  /** The epoch this run is for. A lagging node may still be in the one before it. */
+  epoch: bigint;
+  attempts: number;
+  /** Wait between attempts. */
+  pause(): Promise<void>;
+  report(tick: Tick | undefined, error?: unknown): void;
+};
+
+/** One scheduled run: tick until the epoch's work is done. False if it never was. */
+export async function run(chain: KeeperChain, intents: readonly string[], schedule: Schedule): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await tick(chain, intents);
+      schedule.report(result);
+      if (result.done !== undefined && result.done >= schedule.epoch) return true;
+    } catch (error) {
+      schedule.report(undefined, error);
+    }
+    if (attempt >= schedule.attempts) return false;
+    await schedule.pause();
+  }
 }

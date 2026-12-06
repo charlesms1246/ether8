@@ -85,6 +85,7 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
       settlement: selfSettlement(client, transport, sepolia, provider),
       quote: quoter(client, env("V4_QUOTER"), env("USDC_SEPOLIA")),
       replayMs: 60_000,
+      dropMs: 60_000,
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agents/alpha/mcp`;
@@ -93,9 +94,7 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
     await anvil.setIntervalMining({ interval: 12 });
   });
 
-  after(async () => {
-    // let the provider see its last receipts before the node goes away
-    await new Promise((done) => setTimeout(done, 2000));
+  after(() => {
     server?.close();
     node?.kill();
   });
@@ -191,6 +190,18 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
     await mined();
     assert.equal((await sentByProvider()) - before, 1);
     assert.equal(await balance(provider.address), 6000n);
+  });
+
+  test("a payer is held until its transfer is mined, then served again", async () => {
+    const again = buyers[2];
+    await mined();
+    assert.equal((await paidCall(url, request, again, limits())).ok, true);
+    assert.equal((await paidCall(url, request, again, limits())).ok, false);
+    await mined();
+    // the receipt is looked up by the next request itself
+    assert.equal((await paidCall(url, request, again, limits())).ok, true);
+    await mined();
+    assert.equal(await balance(provider.address), 8000n);
   });
 
   test("the funding heuristic recognises who the pool funded", async () => {

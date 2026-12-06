@@ -1,6 +1,9 @@
 // POST /agents/<label>/mcp. A tool call is paid for with x402: the payment is checked, the work is
 // done, and only then is the transfer submitted, so a failed call is never charged. The answer goes
-// out once the transfer is broadcast: waiting for a block would outlast a caller's timeout.
+// out once the transfer is broadcast: waiting for a block would outlast a caller's timeout. Nothing
+// runs after a reply, so the service can be billed by the request: what became of a transfer is
+// looked up when a later paid request arrives.
+// What it remembers is in memory, so one instance must serve every request: deploy with at most one.
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { type IncomingMessage, type Server, createServer } from "node:http";
@@ -9,15 +12,16 @@ import { failure, route, toolResult } from "./mcp.ts";
 import type { Quote } from "./quote.ts";
 import { RECEIPT_HEADER, signReceipt } from "./receipt.ts";
 
-export type Outcome = "success" | "reverted" | "unknown";
+export type Outcome = "success" | "reverted" | "pending";
 
 export type Settlement = {
   verify(payload: PaymentPayload, requirements: PaymentRequirements): Promise<VerifyResponse>;
-  /** Resolves once the transfer is broadcast; `confirmed` once its fate is known. */
-  submit(
-    payload: PaymentPayload,
-    requirements: PaymentRequirements,
-  ): Promise<{ transaction: Hex; confirmed: Promise<Outcome> }>;
+  /** Resolves with the transaction once the transfer is broadcast. */
+  submit(payload: PaymentPayload, requirements: PaymentRequirements): Promise<Hex>;
+  /** What has become of a broadcast transfer, without waiting. */
+  outcome(transaction: Hex): Promise<Outcome>;
+  /** A transfer was given up as dropped. */
+  lost(): void;
 };
 
 export type Options = {
@@ -30,6 +34,8 @@ export type Options = {
   quote(amountIn: bigint): Promise<Quote>;
   /** How long a repeated request gets the same answer, in milliseconds. */
   replayMs: number;
+  /** How long a transfer may go without a receipt before it is given up as dropped. */
+  dropMs: number;
   /** Demo of cloaking: payers `isProbe` does not recognise are kept waiting. */
   cloak?: { isProbe(payer: Address): Promise<boolean>; delayMs: number };
 };
@@ -39,6 +45,8 @@ type Answer = { status: number; headers: Record<string, string>; body: string };
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_REPLAYS = 1000;
 const MAX_REMEMBERED_PAYMENTS = 10_000;
+// Receipts looked up by one request: its own payer's first, then the oldest.
+const CHECKS_PER_REQUEST = 3;
 
 async function readBody(request: IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = [];
@@ -81,9 +89,42 @@ export function providerServer(options: Options): Server {
   // Every broadcast costs this provider gas, so each is reserved before it is made: a payment is
   // submitted at most once, and a payer has at most one unconfirmed payment at a time.
   const usedPayments = new Set<string>();
-  const unsettled = new Set<Address>();
+  // Oldest first. `null` while the transfer is reserved and not yet broadcast.
+  const unsettled = new Map<Address, { transaction: Hex; since: number } | null>();
   // Payers whose transfer reverted on chain: they moved the money after it was checked.
   const refused = new Set<Address>();
+
+  /** Look once for a payer's transfer, and free the payer if its fate is known. */
+  async function check(payer: Address) {
+    const sent = unsettled.get(payer);
+    if (!sent) return;
+    let outcome: Outcome;
+    try {
+      outcome = await settlement.outcome(sent.transaction);
+    } catch (error) {
+      // an unanswered question says nothing about the transfer
+      console.error(`receipt of ${sent.transaction}:`, error instanceof Error ? error.message : error);
+      return;
+    }
+    // another request may have settled it meanwhile
+    if (unsettled.get(payer) !== sent) return;
+    const dropped = outcome === "pending" && Date.now() - sent.since >= options.dropMs;
+    if (outcome === "pending" && !dropped) return;
+    unsettled.delete(payer);
+    if (dropped) settlement.lost();
+    if (outcome === "reverted") refused.add(payer);
+    if (outcome !== "success") console.error(`settlement ${sent.transaction} of ${payer}: ${dropped ? "dropped" : outcome}`);
+  }
+
+  /** A bounded share of the outstanding receipts, so that no request pays for all of them. */
+  async function settle(payer: Address) {
+    const due = unsettled.get(payer) ? [payer] : [];
+    for (const [other, sent] of unsettled) {
+      if (due.length >= CHECKS_PER_REQUEST) break;
+      if (sent && other !== payer) due.push(other);
+    }
+    await Promise.all(due.map(check));
+  }
 
   const askForPayment = (url: string, error?: string): Answer => ({
     ...json(402, {}),
@@ -120,7 +161,7 @@ export function providerServer(options: Options): Server {
       unsettled.delete(payer);
     };
     let quote: Quote;
-    let submitted: Awaited<ReturnType<Settlement["submit"]>>;
+    let transaction: Hex;
     try {
       if (options.cloak && !(await options.cloak.isProbe(payer))) {
         await new Promise((done) => setTimeout(done, options.cloak!.delayMs));
@@ -131,21 +172,17 @@ export function providerServer(options: Options): Server {
       return receipted(body, 502, failure(id, -32000, "quote unavailable, not charged"), 0n);
     }
     try {
-      submitted = await settlement.submit(payload, requirements);
+      transaction = await settlement.submit(payload, requirements);
     } catch (error) {
       console.error(`settlement not sent for ${payer}:`, error instanceof Error ? error.message : error);
       release();
       return askForPayment(path, "settlement failed");
     }
-    submitted.confirmed.then((outcome) => {
-      unsettled.delete(payer);
-      if (outcome === "reverted") refused.add(payer);
-      if (outcome !== "success") console.error(`settlement ${submitted.transaction} of ${payer}: ${outcome}`);
-    });
+    unsettled.set(payer, { transaction, since: Date.now() });
     return receipted(body, 200, toolResult(id, quote), BigInt(requirements.amount), {
       "payment-response": encodePaymentResponseHeader({
         success: true,
-        transaction: submitted.transaction,
+        transaction,
         network: requirements.network,
         payer,
       }),
@@ -186,26 +223,27 @@ export function providerServer(options: Options): Server {
     }
     if (!verified.isValid || !verified.payer) return askForPayment(path, verified.invalidReason ?? "invalid payment");
 
-    // A retry under the same Idempotency-Key, signed anew by the same payer, is not charged twice.
-    const key = request.headers["idempotency-key"];
-    const keys = [sameRequest];
-    if (typeof key === "string") {
-      const sameKey = keccak256(toHex(`${verified.payer}\n${key}\n${body}`));
-      const earlier = remembered(sameKey);
-      if (earlier) return earlier;
-      keys.push(sameKey);
-    }
     const payer = verified.payer as Address;
     const nonce = (payload.payload as { authorization?: { nonce?: string } }).authorization?.nonce;
     if (!nonce) return askForPayment(path, "unsupported payment");
     const payment = `${payer}:${nonce}`.toLowerCase();
-    // Checked and taken with nothing awaited in between, so concurrent requests cannot both pass.
+    await settle(payer);
+
+    // From here to the reservation nothing is awaited, so concurrent requests cannot both pass.
+    // A retry under the same Idempotency-Key, signed anew by the same payer, is not charged twice.
+    const key = request.headers["idempotency-key"];
+    const keys = [sameRequest];
+    if (typeof key === "string") keys.push(keccak256(toHex(`${payer}\n${key}\n${body}`)));
+    for (const known of keys) {
+      const earlier = remembered(known);
+      if (earlier) return earlier;
+    }
     if (refused.has(payer)) return askForPayment(path, "an earlier payment of yours reverted");
     if (usedPayments.has(payment)) return askForPayment(path, "payment already used");
     if (unsettled.has(payer)) return askForPayment(path, "your previous payment is not confirmed yet");
     usedPayments.add(payment);
     if (usedPayments.size > MAX_REMEMBERED_PAYMENTS) usedPayments.delete(usedPayments.keys().next().value!);
-    unsettled.add(payer);
+    unsettled.set(payer, null);
 
     const answer = serve(body, routed.id, routed.amountIn, payload, payer, payment);
     remember(keys, answer);

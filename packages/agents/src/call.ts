@@ -55,6 +55,41 @@ export function fundingPlan(
   return payers;
 }
 
+export type Funds = {
+  /** Resolves once the pool has no transaction on its way. */
+  idle(): Promise<void>;
+  balance(of: Address): Promise<bigint>;
+  transfer(to: Address): Promise<unknown>;
+};
+
+/**
+ * Send `amount` to each payer that holds less. A send that fails may still be mined, so it is never
+ * repeated here: the balance is read again once the pool is idle, and so a rerun cannot pay twice.
+ */
+export async function topUp(payers: readonly Address[], amount: bigint, funds: Funds, batchSize: number) {
+  const lacking = async (of: readonly Address[]) => {
+    const balances = await Promise.all(of.map((payer) => funds.balance(payer)));
+    return of.filter((_, i) => balances[i] < amount);
+  };
+  await funds.idle();
+  let sent = 0;
+  const failed: Address[] = [];
+  let error: unknown;
+  for (let i = 0; i < payers.length; i += batchSize) {
+    const batch = await lacking(payers.slice(i, i + batchSize));
+    const results = await Promise.allSettled(batch.map((to) => funds.transfer(to)));
+    sent += batch.length;
+    results.forEach((result, j) => {
+      if (result.status === "fulfilled") return;
+      failed.push(batch[j]);
+      error ??= result.reason;
+    });
+  }
+  if (failed.length === 0) return { sent, unfunded: [] as Address[] };
+  await funds.idle();
+  return { sent, unfunded: await lacking(failed), error };
+}
+
 export type PayLimits = {
   /** CAIP-2 chain of the payment, e.g. eip155:11155111. */
   network: `eip155:${number}`;
