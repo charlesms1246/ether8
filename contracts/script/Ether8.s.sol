@@ -46,6 +46,16 @@ contract Ether8 is Script, Ether8Sponsored, Ether8Search {
         vm.stopBroadcast();
     }
 
+    /// @notice Link the dictionary's aliases of an intent's titles (`1st.`, `top.`, `no2.`,
+    ///         `promoted.` and so on) to them. `intent` does this too; this is for an intent that
+    ///         was added before. Safe to run again.
+    function aliases(string calldata intentLabel) external {
+        Config memory c = _config();
+        address operator = _startOperator();
+        _linkStandardAliases(c, operator, intentLabel);
+        vm.stopBroadcast();
+    }
+
     /// @param aliasName The alias, relative to the root.
     /// @param canonical A reserved canonical name, relative to the root.
     function link(string calldata aliasName, string calldata canonical) external {

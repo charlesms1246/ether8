@@ -31,6 +31,8 @@ abstract contract Ether8Tree is CommonBase {
     uint256 internal constant COIN_TYPE_ETH = 60;
     uint64 internal constant NO_EXPIRY = type(uint64).max;
     string internal constant PROVIDERS = "providers";
+    /// @dev The published dictionary: the qualifiers and their aliases, and the dictionary's hash.
+    string internal constant DICTIONARY_FILE = "../packages/names/dictionary.json";
     /// @dev What lets the operator grant text and address keys on a provider's resolver.
     uint256 internal constant PROVIDER_ADMIN_ROLES =
         PermissionedResolverLib.ROLE_SET_TEXT_ADMIN | PermissionedResolverLib.ROLE_SET_ADDRESS_ADMIN;

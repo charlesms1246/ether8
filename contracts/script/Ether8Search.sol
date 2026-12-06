@@ -11,7 +11,6 @@ import {Ether8Tree} from "./Ether8Tree.sol";
 abstract contract Ether8Search is Ether8Tree {
     /// @dev A proof may be one commitment behind, so a lookup made just before a commit still checks.
     uint256 internal constant COMMIT_WINDOW = 1;
-    string internal constant DICTIONARY_FILE = "../packages/names/dictionary.json";
 
     struct Search {
         IndexRoot index;

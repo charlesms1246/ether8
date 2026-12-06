@@ -71,6 +71,24 @@ contract RoutingTest is Scoring {
         assertEq(all[0], 10_000);
     }
 
+    /// @dev The dictionary's aliases of a title resolve to it, with no gateway.
+    function test_theDictionarysAliasesFollowTheirTitles() public {
+        _round(genesis + 3, address(0));
+        _publish(genesis + 4);
+
+        string[3] memory first = ["1st", "no1", "top"];
+        for (uint256 i; i < first.length; ++i) {
+            string memory name = string.concat(first[i], ".swap-eth-usd");
+            assertEq(_addr(name), alpha);
+            assertEq(_text(name, "canonical"), "best.swap-eth-usd.ether8.eth");
+        }
+        assertEq(_addr("2nd.swap-eth-usd"), beta);
+        assertEq(_addr("no2.swap-eth-usd"), beta);
+        // the sponsored aliases name the featured record, which has no award yet
+        assertEq(_text("promoted.swap-eth-usd", "canonical"), "featured.swap-eth-usd.ether8.eth");
+        assertEq(_text("sponsored.swap-eth-usd", "status"), "pending");
+    }
+
     function test_exit3_belowFloorGetsNoOrganicWeight() public {
         truth[beta] = Measure(300, 3000, true); // scores 2608, floor 5000
         _round(genesis + 3, address(0));

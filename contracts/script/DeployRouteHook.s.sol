@@ -80,28 +80,45 @@ contract DeployRouteHook is Script {
         console.log("rule v1 active from epoch", hook.ruleOf(INTENT, 1).activeFrom);
     }
 
-    /// @notice Opt the provider at `index` of the agent mnemonic in to the pools of `ROUTE_HOOK`,
-    ///         topping its bonds up with the deployer's USDC if it holds too little.
-    function optIn(uint32 index) external {
-        RouteHook hook = RouteHook(vm.envAddress("ROUTE_HOOK"));
+    // The provider agent sends from the same keys while this runs, so each step is one transaction,
+    // which `redeploy.sh` repeats if the key's nonce moved under it.
+
+    /// @notice Give the provider at `index` of the agent mnemonic the USDC for its bonds, from the
+    ///         deployer, if it holds too little.
+    function fundBonds(uint32 index) external {
         IERC20 usdc = IERC20(vm.envAddress("USDC_SEPOLIA"));
-        uint256 providerKey = vm.deriveKey(vm.envString("AGENT_MNEMONIC"), index);
-        address provider = vm.addr(providerKey);
-        bool sponsored = address(hook.MARKET()) != address(0);
-
-        uint256 needed = (sponsored ? 2 : 1) * uint256(PROVIDER_BOND);
+        address provider = vm.addr(_providerKey(index));
         uint256 held = usdc.balanceOf(provider);
-        if (held < needed) {
-            vm.startBroadcast(_deployerKey());
-            require(usdc.transfer(provider, needed - held), "USDC transfer failed");
-            vm.stopBroadcast();
-        }
-
-        vm.startBroadcast(providerKey);
-        usdc.approve(address(hook), needed);
-        hook.optIn(INTENT, 1);
-        if (sponsored) hook.optIn(string.concat("featured.", INTENT), 1);
+        uint256 needed = _bonds();
+        if (held >= needed) return;
+        vm.startBroadcast(_deployerKey());
+        require(usdc.transfer(provider, needed - held), "USDC transfer failed");
         vm.stopBroadcast();
+    }
+
+    /// @notice Let `ROUTE_HOOK` take the provider's bonds.
+    function approveBonds(uint32 index) external {
+        vm.startBroadcast(_providerKey(index));
+        IERC20(vm.envAddress("USDC_SEPOLIA")).approve(vm.envAddress("ROUTE_HOOK"), _bonds());
+        vm.stopBroadcast();
+    }
+
+    /// @notice Opt the provider in to rule version 1 of `pool`, topping its bond up from the USDC it
+    ///         approved.
+    function optIn(uint32 index, string calldata pool) external {
+        vm.startBroadcast(_providerKey(index));
+        RouteHook(vm.envAddress("ROUTE_HOOK")).optIn(pool, 1);
+        vm.stopBroadcast();
+    }
+
+    /// @dev What a provider bonds in the pools of the hook: one each.
+    function _bonds() internal view returns (uint256) {
+        bool sponsored = address(RouteHook(vm.envAddress("ROUTE_HOOK")).MARKET()) != address(0);
+        return (sponsored ? 2 : 1) * uint256(PROVIDER_BOND);
+    }
+
+    function _providerKey(uint32 index) internal view returns (uint256) {
+        return vm.deriveKey(vm.envString("AGENT_MNEMONIC"), index);
     }
 
     /// @dev As `Ether8.s.sol` reads it: accepted with or without the 0x prefix.

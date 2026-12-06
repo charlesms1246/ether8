@@ -93,9 +93,34 @@ abstract contract Ether8Routing is Ether8Tree {
         _addIntent(c, operator, intent, "second");
         _addIntent(c, operator, intent, "cheapest");
         _addIntent(c, operator, intent, "featured");
-        string memory featured = string.concat("featured.", intent);
-        _linkAlias(c, operator, string.concat("sponsored.", intent), featured);
-        _linkAlias(c, operator, string.concat("promoted.", intent), featured);
+        _linkStandardAliases(c, operator, intent);
+    }
+
+    /// @dev Links each alias that the dictionary gives a title of the intent (`1st`, `top`, `no2`,
+    ///      `promoted` and so on) to it, so those names resolve without the search gateway. Safe to
+    ///      run again.
+    function _linkStandardAliases(Config memory c, address operator, string memory intent) internal {
+        string memory dictionary = vm.readFile(string.concat(vm.projectRoot(), "/", DICTIONARY_FILE));
+        _linkQualifier(c, operator, intent, "best", vm.parseJsonStringArray(dictionary, ".qualifiers.organic.best"));
+        _linkQualifier(c, operator, intent, "second", vm.parseJsonStringArray(dictionary, ".qualifiers.organic.second"));
+        _linkQualifier(
+            c, operator, intent, "cheapest", vm.parseJsonStringArray(dictionary, ".qualifiers.organic.cheapest")
+        );
+        _linkQualifier(
+            c, operator, intent, "featured", vm.parseJsonStringArray(dictionary, ".qualifiers.sponsored.featured")
+        );
+    }
+
+    function _linkQualifier(
+        Config memory c,
+        address operator,
+        string memory intent,
+        string memory qualifier,
+        string[] memory aliases
+    ) private {
+        for (uint256 i; i < aliases.length; ++i) {
+            _linkAlias(c, operator, string.concat(aliases[i], ".", intent), string.concat(qualifier, ".", intent));
+        }
     }
 
     /// @dev Sent by the provider, whose account is also the payment address: it lists that account
