@@ -191,9 +191,15 @@ abstract contract Ether8Tree is CommonBase {
         if (c.ethRegistry.getSubregistry(c.rootLabel) != t.rootRegistry) {
             c.ethRegistry.setSubregistry(rootId, t.rootRegistry);
         }
-        if (c.ethRegistry.getResolver(c.rootLabel) != address(t.resolver)) {
-            c.ethRegistry.setResolver(rootId, address(t.resolver));
+        address rootResolver = _rootResolver(c, operator);
+        if (c.ethRegistry.getResolver(c.rootLabel) != rootResolver) {
+            c.ethRegistry.setResolver(rootId, rootResolver);
         }
+    }
+
+    /// @dev The resolver of the root name: the tree's resolver, unless a layer in front of it exists.
+    function _rootResolver(Config memory c, address operator) internal view virtual returns (address) {
+        return address(_tree(c, operator).resolver);
     }
 
     /// @dev Only the two contracts get roles, so no account can write the tree's records directly.

@@ -17,13 +17,20 @@ contract AliasManager is Ownable {
     /// @notice Nodes whose record was created by `reserve`. Only these can be alias targets.
     mapping(bytes32 node => bool) public isCanonical;
 
+    /// @notice The contract that links names matched by the search gateway, after checking the
+    ///         match. Zero until the owner sets it.
+    address public materialiser;
+
     string internal _root;
 
     event AliasUnlinked(bytes32 indexed node, bytes name);
+    event MaterialiserSet(address materialiser);
+    event AliasMaterialised(bytes32 indexed node, bytes32 indexed canonicalNode, bytes name);
 
     error InvalidName(bytes name);
     error NameInUse(bytes name);
     error UnknownCanonical(bytes32 node);
+    error NotMaterialiser(address account);
 
     /// @param rootName The DNS-encoded root name of the tree.
     constructor(IPermissionedResolver resolver, bytes memory rootName, address owner) Ownable(owner) {
@@ -51,6 +58,22 @@ contract AliasManager is Ownable {
         // A canonical name that became an alias would leave its own record behind.
         if (isCanonical[_checkName(aliasName)]) revert NameInUse(aliasName);
         RESOLVER.linkToNode(aliasName, canonicalNode);
+    }
+
+    function setMaterialiser(address account) external onlyOwner {
+        materialiser = account;
+        emit MaterialiserSet(account);
+    }
+
+    /// @notice Link a name that serves no record yet to a reserved canonical name. Unlike `link`,
+    ///         it never moves an existing alias, so a match can only fill a name that was unknown.
+    function materialise(bytes calldata aliasName, bytes32 canonicalNode) external {
+        if (msg.sender != materialiser) revert NotMaterialiser(msg.sender);
+        if (!isCanonical[canonicalNode]) revert UnknownCanonical(canonicalNode);
+        bytes32 node = _checkName(aliasName);
+        if (RESOLVER.getRecordId(node) != 0) revert NameInUse(aliasName);
+        RESOLVER.linkToNode(aliasName, canonicalNode);
+        emit AliasMaterialised(node, canonicalNode, aliasName);
     }
 
     /// @notice Stop `aliasName` serving a canonical record: it answers as an unknown name again.

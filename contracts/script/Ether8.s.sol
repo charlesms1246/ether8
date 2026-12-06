@@ -2,15 +2,17 @@
 pragma solidity 0.8.25;
 
 import {Script, console} from "forge-std/Script.sol";
-import {IIdentityRegistry} from "./Ether8Tree.sol";
+import {Ether8Tree, IIdentityRegistry} from "./Ether8Tree.sol";
+import {IndexRoot} from "../src/IndexRoot.sol";
 import {Ether8Routing} from "./Ether8Routing.sol";
+import {Ether8Search} from "./Ether8Search.sol";
 
 /// @notice Sepolia entry points. Load the environment, then run one step, for example:
 ///         forge script script/Ether8.s.sol:Ether8 --rpc-url sepolia --broadcast --slow --skip-simulation
 ///         and add `--sig "intent(string)" swap-eth-usd` for the other entry points.
 /// @dev `--skip-simulation` makes every gas limit come from the node. Foundry's local estimates
 ///      are far too low for Sepolia's current gas costs, and the transactions then fail.
-contract Ether8 is Script, Ether8Routing {
+contract Ether8 is Script, Ether8Routing, Ether8Search {
     uint256 internal constant PROVIDER_MIN_BALANCE = 0.01 ether;
     uint256 internal constant PROVIDER_TOP_UP = 0.015 ether;
 
@@ -101,6 +103,102 @@ contract Ether8 is Script, Ether8Routing {
         vm.startBroadcast(providerKey);
         _claimProvider(c, operator, label, providerKey, intentLabel);
         vm.stopBroadcast();
+    }
+
+    // Search layer (M7)
+
+    /// @notice Deploy the index root. Commits go through `commitIndex`.
+    function deployIndex() external {
+        Config memory c = _config();
+        address operator = _startOperator();
+        IndexRoot deployed = _deployIndex(c, operator);
+        vm.stopBroadcast();
+        console.log("index root       ", address(deployed));
+    }
+
+    /// @notice Commit `INDEX_ROOT_JSON` (default: the indexer's out/root.json) for the current epoch.
+    ///         An incomplete crawl is refused. The URI is where the gateway serves the same file,
+    ///         `<gateway origin>/index/root.json`, unless `INDEX_URI` says otherwise; the gateway image
+    ///         must be built from the same out/ directory.
+    function commitIndex() external {
+        Config memory c = _config();
+        string memory path =
+            vm.envOr("INDEX_ROOT_JSON", string.concat(vm.projectRoot(), "/../packages/indexer/out/root.json"));
+        string memory rootJson = vm.readFile(path);
+        string memory uri = vm.envOr("INDEX_URI", _indexUri(_searchConfig().gateways[0]));
+        address operator = _startOperator();
+        uint64 epoch = _commitIndex(c, _search(c, operator).index, rootJson, uri);
+        vm.stopBroadcast();
+        console.log("committed epoch  ", epoch);
+        console.log("uri              ", uri);
+    }
+
+    /// @notice Deploy the search resolver and make it the root's resolver. Needs the tree whose
+    ///         AliasManager has `materialise` (the next redeploy).
+    function search() external {
+        Config memory c = _config();
+        SearchConfig memory sc = _searchConfig();
+        address operator = _startOperator();
+        Search memory s = _deploySearch(c, operator, sc);
+        vm.stopBroadcast();
+        console.log("index root       ", address(s.index));
+        console.log("search resolver  ", address(s.resolver));
+    }
+
+    /// @notice Dry run of `search` that needs no key: prints the addresses, the current state and the
+    ///         calls the operator would send. Run it without `--broadcast`.
+    function searchPlan() external {
+        Config memory c = _config();
+        SearchConfig memory sc = _searchConfig();
+        address operator = vm.envAddress("ROOT_NAME_OWNER");
+        Tree memory t = _tree(c, operator);
+        Search memory s = _search(c, operator);
+
+        console.log("operator         ", operator);
+        console.log("tree resolver    ", address(t.resolver));
+        console.log("alias manager    ", address(t.aliases));
+        console.log("index root       ", address(s.index), address(s.index).code.length != 0 ? "deployed" : "to deploy");
+        console.log(
+            "search resolver  ", address(s.resolver), address(s.resolver).code.length != 0 ? "deployed" : "to deploy"
+        );
+        console.log("root resolver now", c.ethRegistry.getResolver(c.rootLabel));
+        console.log("signer           ", sc.signer);
+        console.log("dictionary sha256");
+        console.logBytes32(sc.dictionary);
+        for (uint256 i; i < sc.gateways.length; ++i) {
+            console.log("gateway          ", sc.gateways[i]);
+        }
+
+        // A changed AliasManager has a new CREATE2 address, so the tree it belongs to must be deployed.
+        (bool ok, bytes memory ret) = address(t.aliases).staticcall(abi.encodeWithSignature("materialiser()"));
+        if (address(t.aliases).code.length == 0 || !ok || ret.length != 32) {
+            console.log("BLOCKED: no AliasManager with materialise at this salt. Redeploy the tree first (`run`).");
+            console.log("simulating the tree redeploy before the wiring");
+            vm.startPrank(operator);
+            _deployTree(c, operator);
+            vm.stopPrank();
+        }
+        console.log("calls, in order:");
+        console.log(" 1. CREATE2 IndexRoot(operator)");
+        console.log(" 2. CREATE2 SearchResolver(tree resolver, alias manager, index root, root name, window, operator)");
+        console.log(" 3. SearchResolver.setGateways / setSigner / setDictionary");
+        console.log(" 4. AliasManager.setMaterialiser(search resolver)");
+        console.log(" 5. ETHRegistry.setResolver(root, search resolver)");
+        // Simulated only: nothing is broadcast from this function.
+        vm.startPrank(operator);
+        _deploySearch(c, operator, sc);
+        vm.stopPrank();
+        console.log("simulation ok; root resolver after", c.ethRegistry.getResolver(c.rootLabel));
+        console.log("materialiser after", t.aliases.materialiser());
+    }
+
+    function _rootResolver(Config memory c, address operator)
+        internal
+        view
+        override(Ether8Tree, Ether8Search)
+        returns (address)
+    {
+        return super._rootResolver(c, operator);
     }
 
     function _providerKey(uint32 index) private view returns (uint256) {

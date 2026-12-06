@@ -14,6 +14,8 @@ contract IndexRoot is Ownable {
     event RootCommitted(uint64 indexed epoch, bytes32 root, uint64 count, string uri);
 
     mapping(uint64 epoch => bytes32 root) public rootOf;
+    /// @notice The epoch of the commitment before `epoch`'s, so readers can step back by commitment.
+    mapping(uint64 epoch => uint64 previous) public previousOf;
     uint64 public lastEpoch;
 
     constructor(address operator) Ownable(operator) {}
@@ -21,6 +23,7 @@ contract IndexRoot is Ownable {
     function commit(uint64 epoch, bytes32 root, uint64 count, string calldata uri) external onlyOwner {
         if (root == bytes32(0)) revert ZeroRoot();
         if (epoch <= lastEpoch) revert EpochNotIncreasing(epoch, lastEpoch);
+        previousOf[epoch] = lastEpoch;
         lastEpoch = epoch;
         rootOf[epoch] = root;
         emit RootCommitted(epoch, root, count, uri);

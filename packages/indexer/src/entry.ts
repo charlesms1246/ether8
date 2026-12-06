@@ -24,6 +24,8 @@ export type Source = {
   name: string;
   pages(maxPages: number): AsyncIterable<unknown[]>;
   normalise(raw: any): Entry | null;
+  /** How the entry's endpoint is probed for liveness: "mcp" (POST tools/list) or, by default, "get". */
+  probeKind?(raw: any): "get" | "mcp";
 };
 
 /** JSON with object keys sorted at every level and undefined members dropped. */
@@ -61,11 +63,14 @@ export function makeEntry(fields: Fields): Entry {
 /**
  * Dedup and Merkle key: `payTo|host+path`, so one paid resource listed by several catalogues
  * merges whatever schema layout each uses. Without a payTo the I/O schema hash separates
- * entries instead. The endpoint stands in for host + path when it is not a URL.
+ * entries instead. The endpoint stands in for host + path when it is not a URL. Entries from our
+ * own tree (source "ether8") also carry the intent in the key.
  */
 export function entryKey(entry: Entry): string {
   const parts = urlParts(entry.endpoint);
   const target = parts ? parts.host + parts.path : entry.endpoint;
+  // One of our providers serves every intent it joined from the same endpoint: one entry each.
+  if (entry.source === "ether8") return `${entry.payTo?.toLowerCase()}|${target}|${entry.intent}`;
   if (entry.payTo) return `${entry.payTo.startsWith("0x") ? entry.payTo.toLowerCase() : entry.payTo}|${target}`;
   return `|${target}|${entry.ioSchemaHash ?? ""}`;
 }

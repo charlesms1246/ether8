@@ -7,19 +7,23 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Hex } from "viem";
 import { type Source, entryKey } from "./entry.ts";
-import { isLive } from "./http.ts";
+import { probe } from "./http.ts";
 import { buildTree, leafHash } from "./merkle.ts";
 import { cdp } from "./sources/cdp.ts";
 import { circle } from "./sources/circle.ts";
 import { defillama } from "./sources/defillama.ts";
+import { ether8 } from "./sources/ether8.ts";
 import { mcp } from "./sources/mcp.ts";
 
-const SOURCES: Record<string, Source> = { cdp, circle, mcp, defillama };
+const SOURCES: Record<string, Source> = { ether8, cdp, circle, mcp, defillama };
+// Our own tree needs an RPC and the ProviderBook address, so it is opt-in: --sources ether8,cdp,...
+// List it first so the liveness budget reaches it.
+const CATALOGUES = ["cdp", "circle", "mcp", "defillama"];
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    sources: { type: "string", default: Object.keys(SOURCES).join(",") },
+    sources: { type: "string", default: CATALOGUES.join(",") },
     "max-pages": { type: "string", default: "5" },
     out: { type: "string", default: fileURLToPath(new URL("../out/", import.meta.url)) },
     liveness: { type: "boolean", default: false },
@@ -82,7 +86,7 @@ async function crawl() {
           seen.set(key, name);
           if (probed < livenessMax && entry.endpoint.startsWith("https://")) {
             probed++;
-            if (await isLive(entry.endpoint)) entry.status = "live";
+            if (await probe(SOURCES[name].probeKind?.(raw) ?? "get", entry.endpoint)) entry.status = "live";
           }
           s.kept++;
           status[entry.status]++;
@@ -158,6 +162,6 @@ const command = positionals[0];
 if (command === "crawl") await crawl();
 else if (command === "proof") await proof();
 else {
-  console.error("usage: cli.ts crawl [--sources cdp,circle,mcp,defillama] [--max-pages N] [--out DIR] [--liveness] [--liveness-max N] [--allow-partial]\n       cli.ts proof --key KEY [--out DIR]");
+  console.error("usage: cli.ts crawl [--sources ether8,cdp,circle,mcp,defillama] [--max-pages N] [--out DIR] [--liveness] [--liveness-max N] [--allow-partial]\n       cli.ts proof --key KEY [--out DIR]");
   process.exitCode = 1;
 }

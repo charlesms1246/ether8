@@ -17,6 +17,11 @@ export const mcp: Source = {
       if (!cursor) return;
     }
   },
+  // Only a Streamable HTTP remote takes a POST JSON-RPC probe; anything else keeps the GET probe.
+  probeKind(item) {
+    const remote = (item?.server?.remotes ?? []).find((r: { url?: unknown }) => typeof r.url === "string");
+    return remote?.type === "streamable-http" ? "mcp" : "get";
+  },
   normalise(item) {
     const server = item?.server;
     if (typeof server?.name !== "string") return null;

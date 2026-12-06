@@ -1,0 +1,24 @@
+{
+  "name": "@ether8/gateway",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/gateway.ts",
+    "./match": "./src/match.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@adraffy/ens-normalize": "^1.11.1",
+    "@ether8/indexer": "file:../indexer",
+    "@ether8/names": "file:../names",
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
