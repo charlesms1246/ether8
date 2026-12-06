@@ -5,12 +5,16 @@ import type { Event } from "./replay.ts";
 export type EpochEval = {
   intent: string;
   epoch: bigint;
-  /** NDCG of the published order (largest weight first) against the scores probed in that epoch;
-   *  null when none of them was scored (the epoch is not closed yet, or probing was down). */
-  ndcg: number | null;
-  /** The top published provider also scored highest among the published; null as for `ndcg`. */
-  topHeld: boolean | null;
-  /** Published providers that got no score in that epoch: an outage or a bench, not a ranking error. */
+  /** Share of provider pairs the published order (largest weight first) put in the order that
+   *  epoch's own probe scores ranked them, a score tie counting half; chance is 0.5. Null when
+   *  fewer than two published providers were scored (unscored ones are left out: an outage or a
+   *  bench is not a ranking error). */
+  pairwise: number | null;
+  /** The best scored provider's score less the top-ranked scored provider's; 0 is a right call. */
+  regret: number | null;
+  /** The top-ranked scored provider scored highest: strictly, or tied with another. */
+  top: "held" | "tied" | "missed" | null;
+  /** Published providers that got no score in that epoch. */
   unscored: number;
 };
 
@@ -29,12 +33,18 @@ export type Evaluation = { epochs: EpochEval[]; providers: Record<string, Provid
 
 const key = (a: string): string => a.toLowerCase();
 
-/** DCG with gain = score and the usual log2 discount, over scores already in rank order. */
-const dcg = (scores: readonly number[]): number => scores.reduce((sum, s, i) => sum + s / Math.log2(i + 2), 0);
-
-export function ndcg(rankedScores: readonly number[]): number {
-  const ideal = dcg([...rankedScores].sort((a, b) => b - a));
-  return ideal === 0 ? 0 : dcg(rankedScores) / ideal;
+/** Pairwise agreement over providers in rank order (weight descending), a score tie counting
+ *  half. Pairs of equal weight were not ordered by the ranking, so they don't count. */
+export function pairwise(ranked: readonly { w: number; s: number }[]): number | null {
+  let agree = 0;
+  let pairs = 0;
+  for (let i = 0; i < ranked.length; i++)
+    for (let j = i + 1; j < ranked.length; j++) {
+      if (ranked[i].w === ranked[j].w) continue;
+      pairs++;
+      agree += ranked[i].s > ranked[j].s ? 1 : ranked[i].s === ranked[j].s ? 0.5 : 0;
+    }
+  return pairs === 0 ? null : agree / pairs;
 }
 
 const median = (xs: number[]): number | null => {
@@ -59,16 +69,19 @@ export function evaluate(ranker: readonly Event[], scores: readonly Event[], hoo
     const order = e.args.providers
       .map((p: string, i: number) => ({ p: key(p), w: Number(e.args.weights[i]) }))
       .sort((a: { w: number }, b: { w: number }) => b.w - a.w);
-    const actual = order.map(({ p }: { p: string }) => scored.get(`${e.args.epoch}:${p}`));
-    const known = actual.map((s: number | undefined) => s ?? 0);
-    const unscored = actual.filter((s: number | undefined) => s === undefined).length;
-    const judged = unscored < actual.length;
+    const ranked = order
+      .map(({ p, w }: { p: string; w: number }) => ({ w, s: scored.get(`${e.args.epoch}:${p}`) }))
+      .filter((r: { s: number | undefined }): r is { w: number; s: number } => r.s !== undefined);
+    const scores = ranked.map((r: { s: number }) => r.s);
+    const best = Math.max(...scores);
+    const judged = ranked.length >= 2;
     epochs.push({
       intent: e.args.intent,
       epoch: BigInt(e.args.epoch),
-      ndcg: judged ? ndcg(known) : null,
-      topHeld: judged ? known[0] === Math.max(...known) : null,
-      unscored,
+      pairwise: judged ? pairwise(ranked) : null,
+      regret: judged ? best - scores[0] : null,
+      top: !judged ? null : scores[0] < best ? "missed" : scores.indexOf(best, 1) > 0 ? "tied" : "held",
+      unscored: order.length - ranked.length,
     });
   }
 
