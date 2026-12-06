@@ -9,6 +9,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {AliasManager} from "../../../src/AliasManager.sol";
+import {IFeatured} from "../../../src/interfaces/IFeatured.sol";
 import {OrganicRanker} from "../../../src/OrganicRanker.sol";
 import {ScoreBook} from "../../../src/ScoreBook.sol";
 import {RouteHook} from "../../../src/route/RouteHook.sol";
@@ -133,6 +134,8 @@ contract BuyerFixture is DeployRouteHook {
             AliasManager(address(aliases)),
             ScoreBook(address(scores)),
             OrganicRanker(address(ranker)),
+            // no sponsored market: the fixture routes the organic pool only
+            IFeatured(address(0)),
             new TicketFactory(),
             deployer,
             deployer
