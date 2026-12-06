@@ -27,7 +27,10 @@ test("multicast, reserved, documentation, benchmarking and IPv6 transition range
     "203.0.113.9", "198.18.0.1", "198.19.255.255", "ff02::1", "fec0::1", "64:ff9b::808:808", "2002:808:808::1",
     "2001:0:4136:e378:8000:63bf:f7f7:f7f7", "::ffff:7f00:1",
   ]) assert.ok(!isPublicAddress(ip), ip);
+  assert.ok(!isPublicAddress("100::1"), "100::/64 discard");
+  assert.ok(!isPublicAddress("2001:db8::1"), "2001:db8::/32 documentation");
   for (const ip of ["198.20.0.1", "223.255.255.1", "2001:db9::1", "2003::1"]) assert.ok(isPublicAddress(ip), ip);
+  assert.ok(isPublicAddress("100:0:0:1::1"), "just outside 100::/64");
 });
 
 test("the IPv4 inside v4-mapped, NAT64, 6to4 and Teredo addresses is decoded", () => {
