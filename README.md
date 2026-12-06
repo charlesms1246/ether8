@@ -1,6 +1,5 @@
 <p align="center">
-  <img src="media/ether8_icon.svg" alt="" width="72"><br><br>
-  <img src="media/ether8_text_logo_light.svg" alt="Ether8" width="420">
+  <img src="media/ether8-loop-rounded.gif" alt="Ether8: the wordmark loop, where a bite on &quot;ate&quot; reveals the striped 8" width="560">
 </p>
 
 <div align="center">
@@ -25,12 +24,16 @@ A name such as `best.swap-eth-usd` finds the service that earned the traffic, ra
 
 </div>
 
-![The Ether8 wordmark loop](media/ether8-loop-bigpac.gif)
-
 <!-- DEMO VIDEO: the user adds the link or embed here. -->
 **Demo video:** *to be added.*
 
-Tracks: **ENS · Best Integration of AI Agents with ENSv2** ([ENS.md](./ENS.md)) and **Uniswap Foundation · Build with Uniswap** ([UNISWAP.md](./UNISWAP.md), [FEEDBACK.md](./FEEDBACK.md)). Network: **Ethereum Sepolia**. Live site: **https://ether8.xavio.dev**. MCP connector: **https://ether8.xavio.dev/mcp**. One keyless check: the `curl` in [Quick check](#quick-check-no-keys).
+| | |
+|---|---|
+| **Tracks** | ENS · Best Integration of AI Agents with ENSv2 ([ENS.md](./ENS.md))<br>Uniswap Foundation · Build with Uniswap ([UNISWAP.md](./UNISWAP.md), [FEEDBACK.md](./FEEDBACK.md)) |
+| **Network** | Ethereum Sepolia |
+| **Live site** | https://ether8.xavio.dev |
+| **MCP connector** | https://ether8.xavio.dev/mcp |
+| **One keyless check** | the `curl` in [Quick check](#quick-check-no-keys) |
 
 | 6 paid orders settled | 1 ineligible bid reverted | 0 replay differences | 72 Lean theorems | 451 ms / 2,085 ms |
 |---|---|---|---|---|
@@ -333,7 +336,7 @@ sequenceDiagram
     P->>H: deliver(responseHash)
     P-->>B: response + signed receipt
     B->>H: release(receipt)
-    H-->>P: price (the fee stays in RouteHook; sweep sends it to the treasury)
+    H-->>P: price (the fee stays in RouteHook, and sweep sends it to the treasury)
     Note over B,H: No delivery in the window → refund, bond penalty · Dispute → price burned
 ```
 
