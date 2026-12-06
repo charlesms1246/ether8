@@ -1,0 +1,126 @@
+// Shared presentation pieces. Server components only; no client JavaScript is needed.
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { formatUnits } from "viem";
+import { EXPLORER } from "@/lib/chain";
+
+export function Section({ id, title, intro, children }: { id: string; title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="section">
+      <h2 id={`${id}-title`}>{title}</h2>
+      {intro ? <p className="intro">{intro}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+export function Unavailable({ what, reason }: { what: string; reason: string }) {
+  return (
+    <div role="status" className="unavailable">
+      <strong>{what}: data unavailable.</strong> <span>{reason}</span>
+    </div>
+  );
+}
+
+export function Loading({ what }: { what: string }) {
+  return (
+    <p role="status" aria-live="polite" className="muted">
+      Reading {what} from Sepolia…
+    </p>
+  );
+}
+
+export function Addr({ address, label }: { address: string | null | undefined; label?: string | null }) {
+  if (!address) return <span className="muted">none</span>;
+  const short = `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return (
+    <a className="mono" href={`${EXPLORER}/address/${address}`} title={address} rel="noreferrer" target="_blank">
+      {label ? (
+        <>
+          {label} <span className="muted">({short})</span>
+        </>
+      ) : (
+        short
+      )}
+      <span className="sr-only"> (opens the block explorer)</span>
+    </a>
+  );
+}
+
+export function Tx({ hash }: { hash: string }) {
+  return (
+    <a className="mono" href={`${EXPLORER}/tx/${hash}`} title={hash} rel="noreferrer" target="_blank">
+      {hash.slice(0, 10)}…<span className="sr-only"> (transaction, opens the block explorer)</span>
+    </a>
+  );
+}
+
+export function Block({ n }: { n: bigint | number }) {
+  return (
+    <a className="mono" href={`${EXPLORER}/block/${n}`} rel="noreferrer" target="_blank">
+      #{n.toString()}
+    </a>
+  );
+}
+
+export function NameLink({ name }: { name: string }) {
+  return (
+    <Link className="mono" href={`/name?q=${encodeURIComponent(name)}`}>
+      {name}
+    </Link>
+  );
+}
+
+export type Tone = "good" | "bad" | "warn" | "neutral";
+
+export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+
+export function KV({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="kv">
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export const bps = (weight: number | bigint) => `${(Number(weight) / 100).toFixed(2)}%`;
+
+export function Weights({ weights, labels }: { weights: { address: string; weight: number }[]; labels?: Map<string, string> }) {
+  return (
+    <ul className="weights">
+      {weights.map((w) => (
+        <li key={w.address}>
+          <Addr address={w.address} label={labels?.get(w.address)} />{" "}
+          <span className="bar" aria-hidden="true">
+            <span style={{ width: `${Number(w.weight) / 100}%` }} />
+          </span>{" "}
+          <span className="mono">{bps(w.weight)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function time(seconds: bigint | number | null | undefined) {
+  if (seconds === null || seconds === undefined) return "none";
+  return `${new Date(Number(seconds) * 1000).toISOString().replace("T", " ").slice(0, 19)} UTC`;
+}
+
+export const units = (value: bigint | null | undefined, decimals: number) =>
+  value === null || value === undefined ? "none" : formatUnits(value, decimals);
+
+/** A horizontally scrolling table: focusable so keyboard users can scroll it, and named. */
+export function TableWrap({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="table-wrap" tabIndex={0} role="region" aria-label={label}>
+      {children}
+    </div>
+  );
+}

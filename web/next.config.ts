@@ -13,12 +13,30 @@ const agentRewrites = (process.env.AGENTS_ORIGINS ?? "")
     return { source: `/agents/${label}/mcp`, destination: `${origin}/agents/${label}/mcp` };
   });
 
+// Applied to every route. The CSP only forbids framing and <base>; script-src is left open
+// because Next's runtime bootstraps with inline scripts.
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   rewrites: async () => agentRewrites,
   experimental: {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // Chain reads: revalidated every 15 s and never kept past a minute, so they render at request
+  // time (an expiry under five minutes keeps them out of the prerendered shell).
+  cacheLife: {
+    chain: { stale: 30, revalidate: 15, expire: 60 },
+  },
+  // The repo's own packages ship TypeScript source; they are installed as copies (.npmrc
+  // install-links) and compiled here, so their logic is reused, not duplicated.
+  transpilePackages: ["@ether8/names", "@ether8/ensip28", "@ether8/sdk"],
   partialPrefetching: true,
   turbopack: {
     rules: {
