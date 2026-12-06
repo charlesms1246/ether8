@@ -12,6 +12,7 @@ import {
   PROBER_ACCOUNT,
   PROVIDER_ACCOUNT,
   fundingPlan,
+  topUp,
   paidCall,
   payer,
 } from "../src/call.ts";
@@ -169,4 +170,35 @@ test("funding goes to exactly the payers of those epochs, in small amounts", () 
   for (const [epochs, payers, amount] of [[0, 1, 1n], [1, 0, 1n], [1, 1, 0n], [1, 1, 100_001n], [1, 51, 100_000n]] as const) {
     assert.throws(() => plan(epochs, payers, amount), `${epochs} ${payers} ${amount}`);
   }
+});
+
+test("funding skips payers already funded and never resends what may still be mined", async () => {
+  const payers = [1, 2, 3, 4, 5].map((i): Address => `0x${String(i).padStart(40, "0")}`);
+  const balances = new Map<Address, bigint>([[payers[0], 10n]]);
+  const transfers: Address[] = [];
+  // sent but not yet mined: lands when the pool is next idle
+  const onTheWay: Address[] = [];
+  const funds = {
+    idle: async () => void onTheWay.splice(0).forEach((to) => balances.set(to, 10n)),
+    balance: async (of: Address) => balances.get(of) ?? 0n,
+    transfer: async (to: Address) => {
+      transfers.push(to);
+      if (to === payers[1]) {
+        onTheWay.push(to);
+        throw new Error("timed out waiting for a receipt");
+      }
+      if (to === payers[2]) throw new Error("rpc refused it");
+      balances.set(to, 10n);
+    },
+  };
+  const first = await topUp(payers, 10n, funds, 2);
+  assert.deepEqual([first.sent, first.unfunded], [4, [payers[2]]]);
+  assert.match(String(first.error), /rpc refused it|timed out/);
+  assert.deepEqual(transfers, payers.slice(1));
+
+  // a rerun sends only what is still missing
+  transfers.length = 0;
+  const second = await topUp(payers, 10n, funds, 2);
+  assert.deepEqual(transfers, [payers[2]]);
+  assert.deepEqual(second.unfunded, [payers[2]]);
 });

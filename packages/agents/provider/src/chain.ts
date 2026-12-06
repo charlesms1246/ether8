@@ -10,15 +10,15 @@ import {
   type LocalAccount,
   type PublicClient,
   type Transport,
+  TransactionReceiptNotFoundError,
   createWalletClient,
   parseAbi,
   parseAbiItem,
   parseSignature,
 } from "viem";
-import { createSender } from "../../src/sender.ts";
-import type { Outcome, Settlement } from "./server.ts";
-
-const RECEIPT_TIMEOUT_MS = 60_000;
+import { createNonceQueue } from "../../src/sender.ts";
+import { gasLimit } from "../../src/wallet.ts";
+import type { Settlement } from "./server.ts";
 
 const token = parseAbi([
   "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
@@ -31,7 +31,7 @@ export function selfSettlement(
   account: LocalAccount,
 ): Settlement {
   const wallet = createWalletClient({ account, chain, transport });
-  const queue = createSender(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }));
+  const queue = createNonceQueue(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }));
   // The library only verifies here, so it is given nothing that can send.
   const unsupported = () => Promise.reject(new Error("unsupported"));
   const reader = toFacilitatorEvmSigner({
@@ -62,35 +62,21 @@ export function selfSettlement(
         args: [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, 27 + yParity, r, s],
       } as const;
       await client.simulateContract(call);
-      // Sepolia can need far more than a bare estimate: take the node's figure and add half.
-      const gas = ((await client.estimateContractGas(call)) * 3n) / 2n;
-
-      let status: "success" | "reverted" | undefined;
-      let sent!: (hash: Hex) => void;
-      const broadcast = new Promise<Hex>((resolve) => (sent = resolve));
-      const mined = queue(
-        async (nonce) => {
-          const hash = await wallet.writeContract({ ...call, gas, nonce });
-          sent(hash);
-          return hash;
-        },
-        async (hash) => {
-          const receipt = await client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
-          status = receipt.status;
-          return receipt;
-        },
-      );
-      const confirmed: Promise<Outcome> = mined.then(
-        () => "success",
-        (error) => {
-          console.error(error instanceof Error ? error.message : error);
-          return status === "reverted" ? "reverted" : "unknown";
-        },
-      );
-      // A broadcast that fails never resolves `broadcast`; `mined` rejects instead.
-      const transaction = await Promise.race([broadcast, mined]);
-      return { transaction, confirmed };
+      const gas = gasLimit(await client.estimateContractGas(call));
+      return queue.send((nonce) => wallet.writeContract({ ...call, gas, nonce }));
     },
+
+    // one look, never a wait: nothing here may run on after a reply
+    async outcome(hash) {
+      try {
+        return (await client.getTransactionReceipt({ hash })).status;
+      } catch (error) {
+        if (error instanceof TransactionReceiptNotFoundError) return "pending";
+        throw error;
+      }
+    },
+
+    lost: () => queue.reset(),
   };
 }
 

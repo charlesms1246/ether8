@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem";
-import { type KeeperChain, liveness, revertName, tick } from "../src/keeper.ts";
+import { type KeeperChain, type Tick, revertName, run, tick } from "../src/keeper.ts";
 import { MAX_TX_GAS, gasLimit } from "../src/wallet.ts";
 
 const abi = parseAbi([
@@ -56,17 +56,6 @@ test("gas is the estimate plus half, never above the transaction limit", () => {
   assert.equal(gasLimit(12_000_000n), MAX_TX_GAS);
 });
 
-test("liveness lapses when nothing succeeds, and returns when something does", () => {
-  let time = 0;
-  const health = liveness(() => time, 120);
-  time = 119;
-  assert.ok(health.alive());
-  time = 120;
-  assert.equal(health.alive(), false);
-  health.beat();
-  assert.ok(health.alive());
-});
-
 test("reads the contract error behind a failed call", () => {
   assert.equal(revertName(revert("TooEarly")), "TooEarly");
   assert.equal(revertName(revert("NotNext")), "NotNext");
@@ -81,7 +70,7 @@ test("catches up oldest first, then publishes every intent once", async () => {
   assert.deepEqual(first.published, ["a", "b"]);
   assert.deepEqual(state.log, ["close 7", "close 8", "close 9", "publish a", "publish b"]);
   // repeating does nothing
-  assert.deepEqual(await tick(chain, ["a", "b"]), { closed: [], published: [], failed: [] });
+  assert.deepEqual(await tick(chain, ["a", "b"]), { closed: [], published: [], failed: [], done: 10n });
 });
 
 test("an epoch is closed at its reveal deadline, and publishing waits for it", async () => {
@@ -135,4 +124,74 @@ test("other failures surface, and one intent's does not stop the next", async ()
     throw new Error("rpc down");
   };
   await assert.rejects(tick(broken.chain, ["a"]), /rpc down/);
+});
+
+/** A run for epoch 10 whose pauses move the chain's clock on a block. */
+function scheduled(state: { time: number }, attempts = 5) {
+  const seen = { pauses: 0, ticks: [] as (Tick | undefined)[] };
+  const schedule = {
+    epoch: 10n,
+    attempts,
+    pause: async () => {
+      seen.pauses++;
+      state.time += 12;
+    },
+    report: (result: Tick | undefined) => void seen.ticks.push(result),
+  };
+  return { seen, schedule };
+}
+
+test("a run ends as soon as its epoch is closed and published", async () => {
+  const { chain, state } = world();
+  const { seen, schedule } = scheduled(state);
+  assert.equal(await run(chain, ["a"], schedule), true);
+  assert.equal(seen.pauses, 0);
+  // and again, when someone else has done it all
+  assert.equal(await run(chain, ["a"], schedule), true);
+  assert.deepEqual(state.log, ["close 7", "close 8", "close 9", "publish a"]);
+});
+
+test("a run on a node still in the old epoch waits for the new one", async () => {
+  const { chain, state } = world();
+  state.closed = 8n;
+  state.time = 2990; // epoch 9, with 8 closed: nothing is due yet
+  state.published.set("a", 9n);
+  const { seen, schedule } = scheduled(state);
+  assert.equal(await run(chain, ["a"], schedule), true);
+  assert.equal(seen.pauses, 1);
+  assert.deepEqual(state.log, ["close 9", "publish a"]);
+});
+
+test("a run retries what failed, and says so if it never succeeds", async () => {
+  const flaky = world();
+  const { close } = flaky.chain;
+  let failures = 2;
+  flaky.chain.close = async (epoch) => {
+    if (failures-- > 0) throw new Error("rpc down");
+    await close(epoch);
+  };
+  const first = scheduled(flaky.state);
+  assert.equal(await run(flaky.chain, ["a"], first.schedule), true);
+  assert.equal(first.seen.pauses, 2);
+
+  const { chain, state } = world();
+  const { publish } = chain;
+  chain.publish = async (intent) => {
+    if (intent === "a") throw revert("NotReserved");
+    await publish(intent);
+  };
+  const second = scheduled(state, 3);
+  assert.equal(await run(chain, ["a", "b"], second.schedule), false);
+  assert.equal(second.seen.pauses, 2);
+  // the other intent was still published, once
+  assert.deepEqual(state.log.filter((line) => line.startsWith("publish")), ["publish b"]);
+});
+
+test("scores that are not ready leave the epoch undone", async () => {
+  const { chain } = world();
+  chain.publish = async () => {
+    throw revert("ScoresNotReady");
+  };
+  const result = await tick(chain, ["a"]);
+  assert.deepEqual([result.failed, result.done], [[], undefined]);
 });

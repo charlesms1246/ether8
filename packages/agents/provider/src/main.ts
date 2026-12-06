@@ -13,6 +13,7 @@ const env = (name: string): string => {
 };
 
 const CLOAK_DELAY_MS = 3000;
+const DROP_MS = 60_000;
 const hex = (value: string) => (value.startsWith("0x") ? value : `0x${value}`) as `0x${string}`;
 
 const label = env("LABEL");
@@ -44,6 +45,7 @@ providerServer({
   quote: quoter(client, hex(env("V4_QUOTER")), usdc),
   // one epoch
   replayMs: Number(env("EPOCH_SECONDS")) * 1000,
+  dropMs: DROP_MS,
   cloak: pool ? { isProbe: fundedBy(client, usdc, hex(pool)), delayMs: CLOAK_DELAY_MS } : undefined,
 }).listen(Number(process.env.PORT ?? 8080), () => {
   console.log(`provider ${label} ${account.address}${pool ? " (CLOAKING DEMO)" : ""}`);

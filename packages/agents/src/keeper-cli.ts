@@ -1,16 +1,15 @@
-// Run the keeper:  INTENTS=swap-eth-usd npm run keeper
-// With PORT set it also answers /health, as a hosted service must: 503 once nothing has succeeded
-// for a while.
-import { createServer } from "node:http";
+// One keeper run, made to be scheduled once an epoch:  INTENTS=swap-eth-usd npm run keeper
+// It closes what is due, publishes every intent, and exits: 1 if any of that is left undone.
 import { setTimeout as delay } from "node:timers/promises";
 import { createPublicClient, http, keccak256, parseAbi, toHex, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { type KeeperChain, liveness, tick } from "./keeper.ts";
+import { type KeeperChain, run } from "./keeper.ts";
 import { contractSender } from "./wallet.ts";
 
 const scoreAbi = parseAbi([
   "function currentEpoch() view returns (uint64)",
+  "function EPOCH_SECONDS() view returns (uint32)",
   "function lastClosed() view returns (uint64)",
   "function revealDeadline(uint64 epoch) view returns (uint64)",
   "function close(uint64 epoch)",
@@ -25,9 +24,9 @@ const rankerAbi = parseAbi([
   "error NotReserved(bytes name)",
 ]);
 
-// about one block
-const TICK_MS = 12_000;
-const STALE_MS = 120_000;
+// about one block, and enough of them to outlast a few slow ones
+const PAUSE_MS = 12_000;
+const ATTEMPTS = 15;
 
 const env = (name: string): string => {
   const value = process.env[name];
@@ -46,7 +45,6 @@ const client = createPublicClient({ chain: sepolia, transport, ccipRead: false }
 const send = contractSender(client, transport, sepolia, account);
 
 const score = { address: scoreBook, abi: scoreAbi } as const;
-const health = liveness(Date.now, STALE_MS);
 const chain: KeeperChain = {
   now: () => client.getBlock().then((block) => Number(block.timestamp)),
   currentEpoch: () => client.readContract({ ...score, functionName: "currentEpoch" }),
@@ -55,8 +53,6 @@ const chain: KeeperChain = {
     client.readContract({ ...score, functionName: "revealDeadline", args: [epoch] }).then(Number),
   close: async (epoch) => {
     await send({ ...score, functionName: "close", args: [epoch] });
-    // a long catch-up is progress, though its tick has not finished
-    health.beat();
   },
   publishedEpoch: (intent) =>
     client.readContract({
@@ -70,22 +66,23 @@ const chain: KeeperChain = {
   },
 };
 
-if (process.env.PORT) {
-  createServer((request, response) => {
-    response.writeHead(request.url !== "/health" ? 404 : health.alive() ? 200 : 503).end();
-  }).listen(Number(process.env.PORT));
-}
+// by this machine's clock, so that a run started on the boundary does not settle for the old epoch
+const epochSeconds = await client.readContract({ ...score, functionName: "EPOCH_SECONDS" });
+const epoch = BigInt(Math.floor(Date.now() / 1000 / epochSeconds));
 
-console.log(`keeper ${account.address} for ${intents.join(", ")}`);
-for (;;) {
-  try {
-    const done = await tick(chain, intents);
-    for (const epoch of done.closed) console.log(`closed ${epoch}`);
-    for (const intent of done.published) console.log(`published ${intent}`);
-    for (const { intent, error } of done.failed) console.error(`${intent}: ${error}`);
-    if (done.failed.length === 0) health.beat();
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-  }
-  await delay(TICK_MS);
+console.log(`keeper ${account.address}: epoch ${epoch}, ${intents.join(", ")}`);
+const done = await run(chain, intents, {
+  epoch,
+  attempts: ATTEMPTS,
+  pause: () => delay(PAUSE_MS),
+  report: (result, error) => {
+    if (!result) return console.error(error instanceof Error ? error.message : error);
+    for (const closed of result.closed) console.log(`closed ${closed}`);
+    for (const intent of result.published) console.log(`published ${intent}`);
+    for (const { intent, error } of result.failed) console.error(`${intent}: ${error}`);
+  },
+});
+if (!done) {
+  console.error(`epoch ${epoch} left undone`);
+  process.exitCode = 1;
 }
