@@ -4,6 +4,7 @@ import { DICTIONARY, parseName } from "@ether8/names";
 import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useFormStatus } from "react-dom";
 import { ask } from "@/lib/ask/ask.ts";
 import { AskError, MAX_NEED, providerName } from "@/lib/ask/providers.ts";
 import { forgetKey, saveSettings, setAskOn, useAskState } from "@/lib/ask/store.ts";
@@ -29,6 +30,17 @@ const intentOf = (name: string) => {
   const parsed = parseName(name);
   return parsed.match ? parsed.intent : null;
 };
+
+/** While a client navigation to /?q=… renders on the server; the page itself blocks until the answer is read. */
+function Pending() {
+  const { pending, data } = useFormStatus();
+  const q = String(data?.get("q") ?? "").trim().slice(0, 80);
+  return (
+    <div role="status" aria-live="polite">
+      {pending && q ? <p className="scope">Reading {q} from Sepolia…</p> : null}
+    </div>
+  );
+}
 
 export function SearchForm({ defaultValue }: { defaultValue?: string }) {
   const { settings, remembered, on } = useAskState();
@@ -146,6 +158,7 @@ export function SearchForm({ defaultValue }: { defaultValue?: string }) {
           Names under <span className="name">{DICTIONARY.root}</span>, resolved live on Sepolia through ENSv2. Misspellings are fine.
           {chainName ? ` Suggestions are limited to services on ${chainName}; resolution is unchanged.` : null}
         </p>
+        <Pending />
         {on && settings ? (
           <p className="scope ask-status">
             Ask uses {providerName(settings)} ({settings.model}) with your key, from this browser.{" "}

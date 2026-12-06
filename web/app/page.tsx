@@ -4,18 +4,21 @@ import { Answer } from "./resolution";
 import { ScopeProvider } from "./scope-context";
 import { QuickCardsLoading, ScopeLoader } from "./scope-loader";
 import { SearchForm } from "./search-form";
-import { Loading } from "./ui";
 
 /** A cold cache reads several contracts and log ranges; allow it time to finish. */
 export const maxDuration = 30;
+
+// The answer is rendered in the document itself, not streamed behind a Suspense boundary: a
+// streamed boundary is revealed only by Next's inline script, so without JavaScript the card would
+// stay hidden. The route therefore blocks until the answer is read; on a client navigation the
+// search form shows its own pending state meanwhile (search-form.tsx).
+export const instant = false;
 
 export default function SearchPage({ searchParams }: PageProps<"/">) {
   return (
     <ScopeProvider>
       <div className="page page-narrow search-page">
-        <Suspense fallback={<Empty />}>
-          <WithQuery searchParams={searchParams} />
-        </Suspense>
+        <WithQuery searchParams={searchParams} />
       </div>
     </ScopeProvider>
   );
@@ -40,16 +43,6 @@ function ConnectAgent() {
   );
 }
 
-function Empty() {
-  return (
-    <>
-      <Hero query="" />
-      <QuickCardsLoading />
-      <ConnectAgent />
-    </>
-  );
-}
-
 async function WithQuery({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const raw = (await searchParams).q;
   const query = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
@@ -57,11 +50,7 @@ async function WithQuery({ searchParams }: Pick<PageProps<"/">, "searchParams">)
     <>
       <Hero query={query} />
       <div aria-live="polite">
-        {query ? (
-          <Suspense key={query} fallback={<Loading what={query.slice(0, 80)} />}>
-            <Answer query={query} />
-          </Suspense>
-        ) : null}
+        {query ? <Answer query={query} /> : null}
       </div>
       {/* The chain selector and Ask read the scope on every page; the cards only show before a search. */}
       <Suspense fallback={query ? null : <QuickCardsLoading />}>
