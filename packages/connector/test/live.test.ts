@@ -129,6 +129,13 @@ test("the order and auction tools, live: an order of the hook, and the sale of a
     assert.equal((await call("prepare_bid", { intent: "swap-eth-usd", owner: who.provider, bidder: BUYER, amount: "10000", maxPrice: "0.01" })).code, "no_open_auction");
     assert.equal((await call("prepare_exit_and_claim", { intent: "swap-eth-usd", bidId: "0" })).code, "unknown_bid");
   }
+  // a sale that ended and was claimed, on Sepolia: auction 0x729B5BEa…, bid 0 claimed 120 units, bid 1 claimed 60
+  const settled = await call("prepare_exit_and_claim", { intent: "swap-eth-usd", bidId: "0", saleEpoch: "5988477" });
+  assert.equal(settled.code, "already_claimed", JSON.stringify(settled));
+  assert.equal(settled.unitsFormatted, "120");
+  assert.equal(settled.claimTx, "0xbe5c10fb7bcda0c63fdf0561361f61780866d00232ed14e3f308b5487a1bff6d");
+  assert.equal((await call("prepare_exit_and_claim", { intent: "swap-eth-usd", bidId: "1", saleEpoch: "5988477" })).unitsFormatted, "60");
+
   const open_ = await call("prepare_open", { intent: "swap-eth-usd" });
   assert.ok(open_.status === "ok" || ["owner_only", "AlreadyOpen", "NoTerms", "NoBlockTime", "TooLate", "no_market", "open_reverts"].includes(open_.code), open_.code);
 });

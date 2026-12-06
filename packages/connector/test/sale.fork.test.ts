@@ -362,8 +362,10 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
     }
     const held = await client.readContract({ address: (await client.readContract({ address: market, abi: abi.market, functionName: "sales", args: [KEY, (await call("auction_status", { intent: INTENT })).sales[0].saleEpoch] }))[1], abi: units, functionName: "balanceOf", args: [provider] });
     assert.ok(held > 0n, "the units went to the provider that owns the bid");
-    // the auction zeroes a claimed bid's fill: a second look finds nothing left to claim
-    assert.equal((await call("prepare_exit_and_claim", { intent: INTENT, bidId: "0" })).code, "nothing_to_claim");
+    // the auction zeroes a claimed bid's fill: a second look reads the claim event, and reports the units
+    const again = await call("prepare_exit_and_claim", { intent: INTENT, bidId: "0" });
+    assert.equal(again.code, "already_claimed");
+    assert.equal(BigInt(again.units), held, "the units the event names are the units the provider holds");
   });
 
   test("a partly filled bid: exitPartiallyFilledBid with the checkpoint hints, the refund is the unfilled part, and the claim follows", async () => {
@@ -410,6 +412,8 @@ describe("a sponsored sale on a Sepolia fork, through the connector", { skip: !r
     const sale = await client.readContract({ address: market, abi: abi.market, functionName: "sales", args: [KEY, (await call("auction_status", { intent: INTENT })).sales[0].saleEpoch] });
     const held = await client.readContract({ address: sale[1], abi: units, functionName: "balanceOf", args: [provider] });
     assert.ok(held >= exited.tokensFilled, "the units of both bids are with the provider");
-    assert.equal((await call("prepare_exit_and_claim", { intent: INTENT, bidId: "1" })).code, "nothing_to_claim");
+    const again = await call("prepare_exit_and_claim", { intent: INTENT, bidId: "1" });
+    assert.equal(again.code, "already_claimed");
+    assert.equal(BigInt(again.units), exited.tokensFilled, "the claim event holds what the exit filled");
   });
 });
