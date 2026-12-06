@@ -272,3 +272,31 @@ export function sparkPath(values: readonly (number | null)[], width: number, hei
     .filter(Boolean)
     .join(" ");
 }
+
+/** One provider's report, in the shape of @ether8/signals' computeSignals output. */
+export type SignalReport = {
+  provider: Address;
+  label?: string;
+  status: string;
+  signals: { kind: string; reason: string; with: Address[]; evidence: { addresses: Address[]; txs: Hex[]; blocks?: number[] } }[];
+  note: string;
+};
+
+const isAddressText = (x: unknown): x is Address => typeof x === "string" && /^0x[0-9a-fA-F]{40}$/.test(x);
+
+/** Checks the answer has the computeSignals shape; anything else is refused whole, never shown in part. */
+export function parseSignals(body: unknown): { reports: SignalReport[]; computedAt: string | null } | { error: string } {
+  const list = Array.isArray(body) ? body : (body as { reports?: unknown })?.reports;
+  const computedAt = !Array.isArray(body) && typeof (body as { computedAt?: unknown })?.computedAt === "string" ? (body as { computedAt: string }).computedAt : null;
+  if (!Array.isArray(list)) return { error: "the answer is not a list of reports (nor { computedAt, reports })" };
+  for (const r of list as Record<string, unknown>[]) {
+    if (!r || !isAddressText(r.provider) || !Array.isArray(r.signals) || typeof r.note !== "string") return { error: "a report lacks provider, signals or note" };
+    for (const x of r.signals as Record<string, unknown>[]) {
+      const evidence = x?.evidence as Record<string, unknown> | undefined;
+      if (typeof x?.kind !== "string" || typeof x.reason !== "string" || !Array.isArray(x.with) || !x.with.every(isAddressText) || !evidence || !Array.isArray(evidence.txs) || !evidence.txs.every((t) => typeof t === "string" && /^0x[0-9a-fA-F]{64}$/.test(t)))
+        return { error: "a signal lacks kind, reason, with or evidence" };
+    }
+  }
+  return { reports: list as SignalReport[], computedAt };
+}
+

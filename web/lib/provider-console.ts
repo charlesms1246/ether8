@@ -2,13 +2,11 @@
 // frozen state in each RouteHook pool with its settled outcomes since the deployment block; the
 // probe reports behind its last score; the endpoint's MCP liveness; and the W8 signals.
 import "server-only";
-import { isLiveMcp } from "@ether8/indexer/http";
-import { readFacts } from "@ether8/signals/read";
-import { type Report, computeSignals } from "@ether8/signals";
+import { getJsonGuarded, isLiveMcp } from "@ether8/indexer/http";
 import { type Address, getAddress, isAddressEqual, keccak256, toBytes } from "viem";
 import { erc20Abi, revealed, routeBondAbi, routeBondEvents, routeEvents, routeHookAbi, scoreBookAbi, scoreRefAbi } from "./abi";
-import { CHAIN, Unavailable, client, describe, scanLogs } from "./chain";
-import { type Outcomes, type Reveal, medianReport, outcomeCounts } from "./console";
+import { Unavailable, client, describe, scanLogs } from "./chain";
+import { type Outcomes, type Reveal, type SignalReport, medianReport, outcomeCounts, parseSignals } from "./console";
 import { config } from "./config";
 import { SCORE_HISTORY } from "./scores";
 import type { Tree } from "./tree";
@@ -156,34 +154,24 @@ export async function probeMcp(url: string): Promise<boolean> {
   return isLiveMcp(url);
 }
 
-/** How many blocks before each listing the signals look for funding transfers. */
-export const SIGNAL_LOOKBACK = 1_000;
+export type Signals = { reports: SignalReport[]; computedAt: string | null; source: string };
 
-export type Signals = { reports: Report[]; lookbackBlocks: number; fromBlock: bigint };
+/** The most bytes the signals answer may have. */
+const SIGNALS_CAP = 1024 * 1024;
 
-/** W8: the anti-spam signals of every listed provider, from public chain data. */
-export async function readSignals(tree: Tree): Promise<Signals> {
-  const cfg = config();
-  if (cfg.fromBlock === null) throw new Unavailable("ETHER8_FROM_BLOCK is not configured, so the provider book cannot be scanned");
-  if (!cfg.universalResolver) throw new Unavailable("ENS_UNIVERSAL_RESOLVER is not configured");
-  if (cfg.rpcUrls.length === 0) throw new Unavailable("no RPC endpoint is configured (SEPOLIA_RPC_URL)");
-  let last = "no RPC endpoint answered";
-  for (const rpcUrl of cfg.rpcUrls) {
-    try {
-      const facts = await readFacts({
-        rpcUrl,
-        providerBook: tree.providerBook,
-        fromBlock: cfg.fromBlock,
-        universalResolver: cfg.universalResolver,
-        rootName: tree.rootName,
-        chainId: CHAIN.id,
-        lookbackBlocks: SIGNAL_LOOKBACK,
-      });
-      return { reports: computeSignals(facts), lookbackBlocks: SIGNAL_LOOKBACK, fromBlock: cfg.fromBlock };
-    } catch (error) {
-      // The RPC URL can carry a key; describe() strips URLs, and the raw URL is cut out besides.
-      last = describe(error).split(rpcUrl).join("<rpc>");
-    }
-  }
-  throw new Unavailable(`signals unavailable: ${last}`);
+/**
+ * W8: the anti-spam signals, computed by a long-running service (the scan takes longer than a page
+ * may) and read from SIGNALS_URL with the indexer's guards: https only, public addresses only, no
+ * redirects, a size cap and a timeout.
+ */
+export async function readSignals(): Promise<Signals> {
+  const url = config().signalsUrl;
+  if (!url) throw new Unavailable("SIGNALS_URL is not configured");
+  if (!URL.canParse(url) || new URL(url).protocol !== "https:") throw new Unavailable("SIGNALS_URL is not an https URL");
+  const body = await getJsonGuarded(url, SIGNALS_CAP);
+  const source = new URL(url).host;
+  if (body === null) throw new Unavailable(`${source} gave no JSON answer (https only, public addresses only, no redirects, at most ${SIGNALS_CAP / 1024} KiB, 8 s)`);
+  const parsed = parseSignals(body);
+  if ("error" in parsed) throw new Unavailable(`${source}: ${parsed.error}`);
+  return { ...parsed, source };
 }

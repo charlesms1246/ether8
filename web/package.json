@@ -17,7 +17,6 @@
     "@ether8/indexer": "file:../packages/indexer",
     "@ether8/names": "file:../packages/names",
     "@ether8/sdk": "file:../packages/sdk",
-    "@ether8/signals": "file:../packages/signals",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "next": "16.5.0",
     "react": "19.3.1",

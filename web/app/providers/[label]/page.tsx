@@ -29,7 +29,7 @@ const NAV = [
 export default function ProviderConsole({ params }: PageProps<"/providers/[label]">) {
   return (
     <div className="page console">
-      <Suspense fallback={<Loading what="the provider" />}>
+      <Suspense fallback={<SectionLoading what="the provider" />}>
         <Body params={params} />
       </Suspense>
     </div>

@@ -7,9 +7,9 @@ import type { Address } from "viem";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { readAuction } from "./auction";
-import { type Result, Unavailable, attempt, describe } from "./chain";
+import { Unavailable, attempt, describe } from "./chain";
 import { config } from "./config";
-import { SIGNAL_LOOKBACK, type Signals, probeMcp, readMarket, readSignals, readWhy } from "./provider-console";
+import { probeMcp, readMarket, readSignals, readWhy } from "./provider-console";
 import { readProviderLabels, readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
@@ -166,48 +166,17 @@ async function cachedMcp(url: string) {
   return probeMcp(url);
 }
 
-/**
- * The signals scan reads every block in a window before each listing, which takes longer than a
- * page should wait when nothing is kept yet. One run at a time is kept in memory for a few minutes;
- * a page waits a bounded time for it and otherwise says it is still being read, while the run goes on.
- */
-const SIGNALS_TTL_MS = 5 * 60_000;
-const SIGNALS_WAIT_MS = 15_000;
-let signalsRun: { started: number; done: number | null; result: Promise<Result<Signals>> } | null = null;
-
-function signalsNow(): Promise<Result<Signals>> {
-  const now = Date.now();
-  if (!signalsRun || (signalsRun.done !== null && now - signalsRun.done > SIGNALS_TTL_MS)) {
-    const run: NonNullable<typeof signalsRun> = { started: now, done: null, result: Promise.resolve({ ok: false, error: "not started" }) };
-    run.result = attempt(async () => readSignals(await tree())).then((r) => {
-      run.done = Date.now();
-      // A failure is not kept: the next page starts a new run.
-      if (!r.ok && signalsRun === run) signalsRun = null;
-      return r;
-    });
-    signalsRun = run;
-  }
-  const run = signalsRun;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const waited = new Promise<Result<Signals>>((done) => {
-    timer = setTimeout(
-      () => done({ ok: false, error: `still being read (started ${Math.round((Date.now() - run.started) / 1000)} s ago; it reads ${SIGNAL_LOOKBACK} blocks before each listing). Reload in a minute.` }),
-      SIGNALS_WAIT_MS,
-    );
-  });
-  return Promise.race([run.result, waited]).finally(() => clearTimeout(timer));
-}
-
 export const liveMarket = (provider: Address) => attempt(() => cachedMarket(provider));
 export const liveWhy = (provider: Address, epoch: bigint) => attempt(() => cachedWhy(provider, epoch));
 export const liveMcp = (url: string) => attempt(() => cachedMcp(url));
-/** A finished run is also cached like any chain read; a run still going is never cached. */
+/**
+ * The signals service's answer, kept like any chain read. Its failure is kept too (for seconds), as a
+ * result rather than a throw: a production build hides a thrown error's message, and the reason is shown.
+ */
 async function cachedSignals() {
   "use cache";
   cacheLife("chain");
-  const result = await signalsNow();
-  if (!result.ok) throw new Unavailable(result.error);
-  return result.value;
+  return attempt(readSignals);
 }
 
-export const liveSignals = () => attempt(cachedSignals);
+export const liveSignals = () => cachedSignals();

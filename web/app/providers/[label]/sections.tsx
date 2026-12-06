@@ -346,13 +346,13 @@ export async function SignalsSection({ provider, labels }: { provider: Address; 
       title="Signals"
       intro="What public chain data links this provider to others: a shared payee or account, a common funder shortly before listing, a burst of listings, the provider book's cluster."
     >
+      <p className="notice">
+        <strong>Signals are shown to people and never change a score, rank or routing.</strong> {report?.note.replace(/`/g, "") ?? null}
+      </p>
       {!signals.ok ? (
         <Unavailable what="Signals" reason={signals.error} />
       ) : (
         <>
-          <p className="notice">
-            <strong>Signals are shown to people and never change a score, rank or routing.</strong> {report?.note.replace(/`/g, "") ?? null}
-          </p>
           {!report ? (
             <p role="status" className="muted">
               This provider is not among the listings the signals read (a delisted provider has none).
@@ -393,7 +393,8 @@ export async function SignalsSection({ provider, labels }: { provider: Address; 
             </ul>
           )}
           <p className="muted small">
-            From the provider book&rsquo;s events since block {signals.value.fromBlock.toString()}, the ENSIP-28 lists and the transfers in the {signals.value.lookbackBlocks} blocks before each
+            Computed by the signals service at {signals.value.source}
+            {signals.value.computedAt ? `, ${signals.value.computedAt}` : " (no computedAt given)"}, from the provider book&rsquo;s events, the ENSIP-28 lists and the transfers shortly before each
             listing (@ether8/signals).
           </p>
         </>

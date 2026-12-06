@@ -7,7 +7,6 @@
 !/packages/ensip28
 !/packages/sdk
 !/packages/connector
-!/packages/signals
 !/packages/indexer
 **/node_modules
 **/.next

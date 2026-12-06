@@ -22,6 +22,8 @@ export type Config = {
   /** First block of the Ether8 deployment; bounds historical log scans. */
   fromBlock: bigint | null;
   etherscanKey: string | null;
+  /** The signals service's JSON (W8), computed off the site. */
+  signalsUrl: string | null;
 };
 
 export function config(): Config {
@@ -34,5 +36,6 @@ export function config(): Config {
     identityRegistry: optionalAddress("ERC8004_IDENTITY_REGISTRY"),
     fromBlock: optionalBlock("ETHER8_FROM_BLOCK"),
     etherscanKey: process.env.ETHERSCAN_API_KEY?.trim() || null,
+    signalsUrl: process.env.SIGNALS_URL?.trim() || null,
   };
 }

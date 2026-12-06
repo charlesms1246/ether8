@@ -9,6 +9,7 @@ import {
   medianReport,
   outcomeCounts,
   parseErc7930,
+  parseSignals,
   rankOf,
   recordsChecks,
   sparkPath,
@@ -170,4 +171,19 @@ test("the sparkline breaks at a missing score and scales 0..10000", () => {
   assert.equal(sparkPath([10000, 0], 100, 20, 10000, 0), "M0.0 0.0 L100.0 20.0");
   assert.equal(sparkPath([5000, null, 5000], 100, 20, 10000, 0), "M0.0 10.0 M100.0 10.0");
   assert.equal(sparkPath([], 100, 20), "");
+});
+
+test("signals: the service's list or { computedAt, reports } is accepted; anything else is refused whole", () => {
+  const report = {
+    provider: P,
+    status: "claimed",
+    signals: [{ kind: "funding_link", reason: "funded by one address", with: [Q], evidence: { addresses: [P, Q], txs: [`0x${"ab".repeat(32)}`] } }],
+    note: "These signals change nothing here.",
+  };
+  assert.deepEqual(parseSignals([report]), { reports: [report], computedAt: null });
+  assert.deepEqual(parseSignals({ computedAt: "2026-12-06T15:00:00Z", reports: [report] }), { reports: [report], computedAt: "2026-12-06T15:00:00Z" });
+  assert.ok("error" in parseSignals({ hello: 1 }));
+  assert.ok("error" in parseSignals([{ ...report, note: undefined }]));
+  assert.ok("error" in parseSignals([{ ...report, signals: [{ ...report.signals[0], with: ["nope"] }] }]));
+  assert.ok("error" in parseSignals([{ ...report, signals: [{ ...report.signals[0], evidence: { addresses: [], txs: ["0x12"] } }] }]));
 });
