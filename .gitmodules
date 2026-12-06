@@ -13,3 +13,6 @@
 [submodule "contracts/lib/continuous-clearing-auction"]
 	path = contracts/lib/continuous-clearing-auction
 	url = https://github.com/Uniswap/continuous-clearing-auction
+[submodule "contracts/lib/cca-eligibility"]
+	path = contracts/lib/cca-eligibility
+	url = https://github.com/xavio2495/continuous-clearing-auction
