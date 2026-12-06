@@ -178,3 +178,23 @@ export const eligibilityAbi = parseAbi([
   "struct Rules { string intent; uint64 scoreEpoch; uint64 probationEpochs; uint128 cap; uint128 minBid; }",
   "function rulesOf(address auction) view returns (Rules)",
 ]);
+
+/** The provider console: a provider's bond and opt-ins per pool, and the hook's rule and opt-in events. */
+export const routeBondAbi = parseAbi([
+  "function bondOf(bytes32 intent, address provider) view returns (uint64 amount, uint64 reserved, uint32 open, uint40 unbondsAt, bool out, uint32 epoch, uint8 index)",
+  "function optedIn(bytes32 intent, address provider, uint32 version) view returns (bool)",
+]);
+export const routeBondEvents = [
+  parseAbiItem(
+    "event RuleSet(bytes32 indexed intent, uint32 indexed version, (uint40 price, uint40 fee, uint32 deliveryWindow, uint24 challengeWindow, uint64 providerBond, uint32 maxRequestBytes, uint64 activeFrom) rule)",
+  ),
+  parseAbiItem("event OptedIn(bytes32 indexed intent, address indexed provider, uint32 indexed version, uint256 bond)"),
+  parseAbiItem("event OptedOut(bytes32 indexed intent, address indexed provider, uint256 unbondsAt)"),
+  parseAbiItem("event Frozen(bytes32 indexed intent, address indexed provider, uint8 index)"),
+] as const;
+
+/** The probe reports behind a score, and the latency reference the score divides by. */
+export const revealed = parseAbiItem(
+  "event Revealed(uint64 indexed epoch, address indexed provider, address indexed prober, uint32 latencyP50, uint16 availabilityBps, bool schemaOk)",
+);
+export const scoreRefAbi = parseAbi(["function LATENCY_REF() view returns (uint32)"]);

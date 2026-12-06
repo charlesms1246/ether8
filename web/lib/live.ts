@@ -3,11 +3,13 @@
 // is never cached, and returned to the page as a shown reason, never as data.
 import "server-only";
 import { type Answer, resolve as sdkResolve } from "@ether8/sdk";
+import type { Address } from "viem";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { readAuction } from "./auction";
 import { Unavailable, attempt, describe } from "./chain";
 import { config } from "./config";
+import { probeMcp, readMarket, readSignals, readWhy } from "./provider-console";
 import { readProviderLabels, readProviders } from "./providers";
 import { readRoute } from "./route";
 import { readScores } from "./scores";
@@ -143,3 +145,38 @@ async function cachedTitleAnswer(name: string): Promise<Answer> {
 /** Every title in one parallel batch, each failing on its own. */
 export const liveTitleAnswers = (names: string[]) =>
   Promise.all(names.map((name) => attempt(() => bounded(cachedTitleAnswer(name)))));
+
+// The provider console. Each is keyed by a provider the live listing returned (or its endpoint
+// record), never by raw input, so the caches stay bounded by the ProviderBook.
+async function cachedMarket(provider: Address) {
+  "use cache";
+  cacheLife("chain");
+  return readMarket(await tree(), provider);
+}
+
+async function cachedWhy(provider: Address, epoch: bigint) {
+  "use cache";
+  cacheLife("chain");
+  return readWhy(await tree(), provider, epoch);
+}
+
+async function cachedMcp(url: string) {
+  "use cache";
+  cacheLife("chain");
+  return probeMcp(url);
+}
+
+export const liveMarket = (provider: Address) => attempt(() => cachedMarket(provider));
+export const liveWhy = (provider: Address, epoch: bigint) => attempt(() => cachedWhy(provider, epoch));
+export const liveMcp = (url: string) => attempt(() => cachedMcp(url));
+/**
+ * The signals service's answer, kept like any chain read. Its failure is kept too (for seconds), as a
+ * result rather than a throw: a production build hides a thrown error's message, and the reason is shown.
+ */
+async function cachedSignals() {
+  "use cache";
+  cacheLife("chain");
+  return attempt(readSignals);
+}
+
+export const liveSignals = () => cachedSignals();
