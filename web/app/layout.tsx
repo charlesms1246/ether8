@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import { Board } from "./board";
-import { HeaderActions, SiteNav } from "./site-nav";
+import { HeaderActions, HeaderBrand, SiteNav } from "./site-nav";
 import { WalletProvider } from "./wallet";
 
 const geistSans = Geist({
@@ -22,6 +22,9 @@ export const metadata: Metadata = {
     "Live on Sepolia: names that resolve to the providers that won an intent's traffic, the scores behind them, the sponsored auction and RouteHook settlement.",
 };
 
+/** Light only (the user, 2026-12-06): no dark scheme anywhere. */
+export const viewport: Viewport = { colorScheme: "light" };
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
@@ -32,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             Skip to content
           </a>
           <header className="site-header">
-            <span aria-hidden="true" />
+            <HeaderBrand />
             <SiteNav />
             <HeaderActions />
           </header>

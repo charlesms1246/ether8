@@ -6,6 +6,7 @@
  * below is at least 4.5:1 (AA), and the accent and focus ring at least 3:1 against the canvas.
  */
 :root {
+  color-scheme: light;
   --bg: #ffffff;
   --surface: #f6f6f7;
   --fg: #18181b;
@@ -25,6 +26,10 @@
   --bad-fg: #8a1c1c;
   --neutral-bg: #ececef;
   --neutral-fg: #2b2b31;
+  /* The board's blobs (board.tsx): light, desaturated, near the accent. Checked for AA under text. */
+  --blob-a: #a9b4f2; /* periwinkle */
+  --blob-b: #9fd8cf; /* soft teal */
+  --blob-c: #f5c6a5; /* pale peach */
 
   /* An 8 px grid. */
   --s1: 0.5rem;
@@ -41,29 +46,6 @@
 
   --font-ui: var(--font-geist-sans), system-ui, sans-serif;
   --font-name: var(--font-geist-mono), ui-monospace, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111113;
-    --surface: #1a1a1e;
-    --fg: #ececef;
-    --muted: #a3a3ad;
-    --line: #2d2d33;
-    --line-strong: #6e6e78;
-    --accent: #93a5ff;
-    --on-accent: #111113;
-    --halo: rgb(147 165 255 / 0.18);
-    --mark-bg: rgb(147 165 255 / 0.2);
-    --good-bg: #13301f;
-    --good-fg: #a8e6bd;
-    --sponsored-bg: #352409;
-    --sponsored-fg: #f6cf87;
-    --bad-bg: #3a1515;
-    --bad-fg: #f8b4b4;
-    --neutral-bg: #26262c;
-    --neutral-fg: #e2e2e6;
-  }
 }
 
 @theme inline {
@@ -110,9 +92,11 @@ a {
   outline-offset: 2px;
 }
 
+/* Out of the flow (so it takes no height above the header), and above the board when focused. */
 .skip {
   position: absolute;
   left: -9999px;
+  z-index: 10;
 }
 .skip:focus {
   left: var(--s2);
@@ -160,7 +144,6 @@ main {
   width: 100%;
   height: 100%;
 }
-.skip,
 .site-header,
 main,
 .site-footer {
@@ -231,16 +214,29 @@ main,
   background: var(--bg);
   mask: url("/brand/ether8_icon.svg") center / contain no-repeat;
 }
-/* The brand loop sits left of the account buttons, as tall as they are. */
+/* The brand loop sits at the top left, as tall as the account buttons. */
+.header-brand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .brand-loop {
   display: block;
   line-height: 0;
-  margin-right: var(--s2);
 }
 .brand-loop img {
   display: block;
   height: 2.5rem;
   width: auto;
+}
+/* The static wordmark (reduced motion) has a tighter viewBox (0 -7 248 68) than the loop
+   (0 -18 334 96). Drawn at the loop's scale (40 px per 96 units) and offset by the difference in
+   their tops, its letters sit exactly where the loop's do, in the same 40 px box. */
+@media (prefers-reduced-motion: reduce) {
+  .brand-loop img {
+    height: calc(2.5rem * 68 / 96);
+    margin: calc(2.5rem * 11 / 96) 0 calc(2.5rem * 17 / 96);
+  }
 }
 .header-actions {
   display: flex;
@@ -1492,7 +1488,7 @@ table.dense td {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
   }
-  .site-header > span:first-child {
+  .header-brand {
     display: none;
   }
   .chain-select {
@@ -1508,6 +1504,181 @@ table.dense td {
 .step-run .bid-error ul {
   margin: 0.25rem 0 0;
   padding-left: 1rem;
+}
+
+/*
+ * Search and auction fit the viewport on a desktop (the user, 2026-12-06): the page never
+ * scrolls; long content scrolls inside its own area. Explore, connect and provider pages scroll as
+ * usual, and so does any screen too small for the fixed layout.
+ */
+@media (min-width: 70rem) and (min-height: 40rem) {
+  html:has(.search-page),
+  html:has(.page-terminal) {
+    height: 100%;
+    overflow: hidden;
+  }
+  body:has(.search-page),
+  body:has(.page-terminal) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body:has(.search-page) main,
+  body:has(.page-terminal) main {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The footer shrinks to one line here. */
+  body:has(.search-page) .site-footer,
+  body:has(.page-terminal) .site-footer {
+    max-width: 90rem;
+    flex-wrap: nowrap;
+    align-items: center;
+    padding-top: var(--s1);
+    padding-bottom: var(--s1);
+    font-size: 0.8125rem;
+  }
+  body:has(.search-page) .site-footer p,
+  body:has(.page-terminal) .site-footer p {
+    max-width: none;
+  }
+  body:has(.search-page) .site-footer a,
+  body:has(.page-terminal) .site-footer a {
+    white-space: nowrap;
+  }
+
+  /* Search: the hero, the answer card, the secondary results in one scroll area, Connect at the foot. */
+  .search-page {
+    flex: 1;
+    min-height: 0;
+  }
+  .search-hero {
+    padding-top: max(var(--s4), 22vh);
+  }
+  .answer-area {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 0 1 auto;
+  }
+  /* The card keeps its full height; only with Details open does it scroll inside itself. */
+  .answer-area > .answer {
+    flex: none;
+    padding: var(--s2) var(--s3);
+  }
+  .answer-area > .answer:has(details[open]) {
+    flex: 0 1 auto;
+    min-height: 12rem;
+  }
+  .search-hero.has-answer {
+    padding-top: var(--s2);
+  }
+  .connect-agent {
+    padding-top: var(--s2);
+  }
+  .answer-area > .results {
+    flex: 0 1 auto;
+    min-height: 6rem;
+    margin-top: var(--s2);
+    padding: var(--s2) var(--s3);
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+  }
+  /* Areas that scroll on their own: a visible thin scrollbar, and scroll shadows (a soft edge shows
+     above or below whenever more is hidden there). */
+  .answer-area > .answer:has(details[open]),
+  .answer-area > .results,
+  .term-bid,
+  .term-panel .tabpanel {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    background:
+      linear-gradient(var(--bg) 30%, rgb(255 255 255 / 0)) top / 100% 2.5rem no-repeat local,
+      linear-gradient(rgb(255 255 255 / 0), var(--bg) 70%) bottom / 100% 2.5rem no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.14), transparent) top / 100% 0.75rem no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.14), transparent) bottom / 100% 0.75rem no-repeat scroll,
+      var(--bg);
+  }
+  .answer-area > .results:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* Auction: the terminal fills the page; each panel sizes to the grid and scrolls its own lists. */
+  .page-terminal {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .terminal {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .term-head,
+  .term-note,
+  .term-status {
+    flex: none;
+  }
+  .term-grid {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.6fr);
+  }
+  .term-panel {
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .term-bottom {
+    min-height: 0;
+  }
+  .term-panel > .tabs {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .term-panel .tablist {
+    flex: none;
+  }
+  .term-panel .tabpanel {
+    flex: 1;
+    min-height: 0;
+    overflow-x: auto;
+  }
+  .term-panel .tabpanel[hidden] {
+    display: none;
+  }
+  /* The chart scales down to the panel's height instead of scrolling. */
+  .term-chart .tabpanel:has(> .chart) {
+    overflow: hidden;
+  }
+  .term-chart .chart {
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  .term-chart .chart svg {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+  }
+  /* The table header stays in view while a long list scrolls under it. */
+  .term-panel .tabpanel thead th {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 1;
+  }
 }
 
 /* Provider console: the standard page sections, a sparkline and the records check list. */

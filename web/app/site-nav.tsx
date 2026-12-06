@@ -24,15 +24,17 @@ export function SiteNav() {
   );
 }
 
-/**
- * Top right: Sign in everywhere; Connect agent too, except on search, which has it at the bottom.
- * The brand loop fills the empty space beside them on search and auction.
- */
+/** Top left: the brand loop on search and auction; an empty cell elsewhere, keeping the nav centred. */
+export function HeaderBrand() {
+  const path = usePathname();
+  return <div className="header-brand">{path === "/" || path === "/auction" ? <BrandLoop /> : null}</div>;
+}
+
+/** Top right: Sign in everywhere; Connect agent too, except on search, which has it at the bottom. */
 export function HeaderActions() {
   const path = usePathname();
   return (
     <div className="header-actions">
-      {path === "/" || path === "/auction" ? <BrandLoop /> : null}
       {path !== "/" ? (
         <Link href="/connect" className="pill-button quiet">
           Connect agent
