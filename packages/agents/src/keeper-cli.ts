@@ -5,7 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createPublicClient, http, keccak256, parseAbi, toHex, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { type KeeperChain, run } from "./keeper.ts";
+import { type KeeperChain, revertName, run } from "./keeper.ts";
+import { type SaleChain, runSales } from "./sponsored.ts";
 import { contractSender } from "./wallet.ts";
 
 const scoreAbi = parseAbi([
@@ -49,6 +50,29 @@ const hookAbi = parseAbi([
   "error UnknownIntent()",
   "error NoRule()",
 ]);
+// Sponsored sales: the market, and the intents sold through it. Opening one is the owner's.
+const market = process.env.SPONSORED_MARKET as Address | undefined;
+const saleIntents = (process.env.SPONSORED_INTENTS ?? "").split(",").filter(Boolean);
+const marketAbi = parseAbi([
+  "function sales(bytes32 intent, uint64 epoch) view returns (address auction, address units)",
+  "function awardedEpoch(bytes32 intent) view returns (uint64)",
+  "function award(string intent)",
+  "function sweep(string intent, uint64 epoch)",
+]);
+const auctionAbi = parseAbi([
+  "function endBlock() view returns (uint64)",
+  "function claimBlock() view returns (uint64)",
+  "function checkpoint() returns ((uint256 clearingPrice, uint256 currencyRaisedAtClearingPriceQ96X7, uint256 cumulativeMpsPerPrice, uint24 cumulativeMps, uint64 prev, uint64 next))",
+  "function isGraduated() view returns (bool)",
+  "function nextBidId() view returns (uint256)",
+  "function bids(uint256 bidId) view returns ((uint64 startBlock, uint24 startCumulativeMps, uint64 exitedBlock, uint256 maxPrice, address owner, uint256 amountQ96, uint256 tokensFilled))",
+  "function lastCheckpointedBlock() view returns (uint64)",
+  "function checkpoints(uint64 blockNumber) view returns ((uint256 clearingPrice, uint256 currencyRaisedAtClearingPriceQ96X7, uint256 cumulativeMpsPerPrice, uint24 cumulativeMps, uint64 prev, uint64 next))",
+  "function exitBid(uint256 bidId)",
+  "function exitPartiallyFilledBid(uint256 bidId, uint64 lastFullyFilledCheckpointBlock, uint64 outbidBlock)",
+  "function claimTokens(uint256 bidId)",
+  "function sweepCurrencyBlock() view returns (uint256)",
+]);
 const transport = http(env("SEPOLIA_RPC_URL"));
 const client = createPublicClient({ chain: sepolia, transport, ccipRead: false });
 const send = contractSender(client, transport, sepolia, account);
@@ -80,6 +104,50 @@ const chain: KeeperChain = {
     : undefined,
 };
 
+function saleChain(market: Address): SaleChain {
+  const read = <T>(address: Address, name: string, args: readonly unknown[] = []): Promise<T> =>
+    client.readContract({ address, abi: auctionAbi, functionName: name, args } as never) as Promise<T>;
+  const write = async (address: Address, name: string, args: readonly unknown[] = []) => {
+    await send({ address, abi: auctionAbi, functionName: name, args } as never);
+  };
+  const marketWrite = async (name: string, args: readonly unknown[]) => {
+    await send({ address: market, abi: marketAbi, functionName: name, args } as never);
+  };
+  return {
+    block: () => client.getBlockNumber({ cacheTime: 0 }),
+    auction: async (intent) => {
+      const epoch = await client.readContract({ ...score, functionName: "currentEpoch" });
+      const [found] = await client.readContract({ address: market, abi: marketAbi, functionName: "sales", args: [keccak256(toHex(intent)), epoch] });
+      return /^0x0*$/.test(found) ? null : found;
+    },
+    endBlock: (auction) => read(auction, "endBlock"),
+    claimBlock: (auction) => read(auction, "claimBlock"),
+    checkpoint: (auction) => write(auction, "checkpoint"),
+    graduated: (auction) => read(auction, "isGraduated"),
+    bidCount: (auction) => read(auction, "nextBidId"),
+    bid: (auction, id) => read(auction, "bids", [id]),
+    lastCheckpointed: (auction) => read(auction, "lastCheckpointedBlock"),
+    checkpointAt: (auction, block) => read(auction, "checkpoints", [block]),
+    exitBid: (auction, id) => write(auction, "exitBid", [id]),
+    exitPartiallyFilledBid: (auction, id, hint, outbid) => write(auction, "exitPartiallyFilledBid", [id, hint, outbid]),
+    claimTokens: (auction, id) => write(auction, "claimTokens", [id]),
+    awardedEpoch: (intent) =>
+      client.readContract({ address: market, abi: marketAbi, functionName: "awardedEpoch", args: [keccak256(toHex(intent))] }),
+    epoch: () => client.readContract({ ...score, functionName: "currentEpoch" }),
+    award: (intent) => marketWrite("award", [intent]),
+    swept: async (auction) => (await read<bigint>(auction, "sweepCurrencyBlock")) !== 0n,
+    sweep: (intent, epoch) => marketWrite("sweep", [intent, epoch]),
+    syncFeatured: async (pool) => {
+      if (!routeHook) return;
+      try {
+        await send({ address: routeHook, abi: hookAbi, functionName: "sync", args: [pool] });
+      } catch (error) {
+        if (revertName(error) !== "AlreadySynced") throw error;
+      }
+    },
+  };
+}
+
 // by this machine's clock, so that a run started on the boundary does not settle for the old epoch
 const epochSeconds = await client.readContract({ ...score, functionName: "EPOCH_SECONDS" });
 const epoch = BigInt(Math.floor(Date.now() / 1000 / epochSeconds));
@@ -100,4 +168,18 @@ const done = await run(chain, intents, {
 if (!done) {
   console.error(`epoch ${epoch} left undone`);
   process.exitCode = 1;
+}
+if (market && saleIntents.length > 0) {
+  const sold = await runSales(saleChain(market), saleIntents, {
+    attempts: ATTEMPTS,
+    pause: () => delay(PAUSE_MS),
+    report: (intent, tick, error) => {
+      if (tick) console.log(`sale ${intent}: exited ${tick.exited.length}, claimed ${tick.claimed.length}${tick.awarded ? ", awarded" : ""}${tick.swept ? ", swept" : ""}${tick.synced ? ", synced" : ""}`);
+      else console.error(`sale ${intent}: ${revertName(error) ?? (error instanceof Error ? error.message.split("\n")[0] : error)}`);
+    },
+  });
+  if (!sold) {
+    console.error("a sponsored sale was left unfinished");
+    process.exitCode = 1;
+  }
 }
