@@ -7,7 +7,7 @@
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { type IncomingMessage, type Server, createServer } from "node:http";
-import { type Address, type Hex, type LocalAccount, keccak256, toHex } from "viem";
+import { type Address, type Hex, type LocalAccount, getAddress, isAddress, keccak256, toHex } from "viem";
 import { failure, route, toolResult } from "./mcp.ts";
 import type { Quote } from "./quote.ts";
 import { RECEIPT_HEADER, signReceipt } from "./receipt.ts";
@@ -93,6 +93,10 @@ export function providerServer(options: Options): Server {
   const unsettled = new Map<Address, { transaction: Hex; since: number } | null>();
   // Payers whose transfer reverted on chain: they moved the money after it was checked.
   const refused = new Set<Address>();
+  // When each payer's last transfer was cleared, counted in clearings: a balance read before then
+  // may not show it.
+  const cleared = new Map<Address, number>();
+  let clearings = 0;
 
   /** Look once for a payer's transfer, and free the payer if its fate is known. */
   async function check(payer: Address) {
@@ -111,14 +115,16 @@ export function providerServer(options: Options): Server {
     const dropped = outcome === "pending" && Date.now() - sent.since >= options.dropMs;
     if (outcome === "pending" && !dropped) return;
     unsettled.delete(payer);
+    cleared.set(payer, ++clearings);
+    if (cleared.size > MAX_REMEMBERED_PAYMENTS) cleared.delete(cleared.keys().next().value!);
     if (dropped) settlement.lost();
     if (outcome === "reverted") refused.add(payer);
     if (outcome !== "success") console.error(`settlement ${sent.transaction} of ${payer}: ${dropped ? "dropped" : outcome}`);
   }
 
   /** A bounded share of the outstanding receipts, so that no request pays for all of them. */
-  async function settle(payer: Address) {
-    const due = unsettled.get(payer) ? [payer] : [];
+  async function settle(payer: Address | undefined) {
+    const due = payer && unsettled.get(payer) ? [payer] : [];
     for (const [other, sent] of unsettled) {
       if (due.length >= CHECKS_PER_REQUEST) break;
       if (sent && other !== payer) due.push(other);
@@ -150,7 +156,7 @@ export function providerServer(options: Options): Server {
   async function serve(
     body: string,
     id: string | number | null,
-    amountIn: bigint,
+    quoting: Promise<Quote | null>,
     payload: PaymentPayload,
     payer: Address,
     payment: string,
@@ -160,17 +166,20 @@ export function providerServer(options: Options): Server {
       usedPayments.delete(payment);
       unsettled.delete(payer);
     };
-    let quote: Quote;
-    let transaction: Hex;
+    const unavailable = () => {
+      release();
+      return receipted(body, 502, failure(id, -32000, "quote unavailable, not charged"), 0n);
+    };
     try {
       if (options.cloak && !(await options.cloak.isProbe(payer))) {
         await new Promise((done) => setTimeout(done, options.cloak!.delayMs));
       }
-      quote = await options.quote(amountIn);
     } catch {
-      release();
-      return receipted(body, 502, failure(id, -32000, "quote unavailable, not charged"), 0n);
+      return unavailable();
     }
+    const quote = await quoting;
+    if (!quote) return unavailable();
+    let transaction: Hex;
     try {
       transaction = await settlement.submit(payload, requirements);
     } catch (error) {
@@ -214,20 +223,36 @@ export function providerServer(options: Options): Server {
     if (repeat) return repeat;
 
     let payload: PaymentPayload;
-    let verified: VerifyResponse;
     try {
       payload = decodePaymentSignatureHeader(header);
-      verified = await settlement.verify(payload, requirements);
+    } catch {
+      return askForPayment(path, "unreadable payment");
+    }
+    // Everything that is read is read at once: a probe times the whole call. Nothing is sent before
+    // the payment is verified, and who it claims to be from only picks which receipt is looked up.
+    // One spelling per address, or a payer could pass as two.
+    const from = (payload.payload as { authorization?: { from?: string } }).authorization?.from;
+    const claimed = from && isAddress(from, { strict: false }) ? getAddress(from) : undefined;
+    const quoting = options.quote(routed.amountIn).catch((error) => {
+      console.error("quote:", error instanceof Error ? error.message : error);
+      return null;
+    });
+    const looking = settle(claimed);
+    // A payer with a transfer outstanding waits to learn of it, so that its balance is read after.
+    if (claimed && unsettled.get(claimed)) await looking;
+    const before = clearings;
+    let verified: VerifyResponse;
+    try {
+      [verified] = await Promise.all([settlement.verify(payload, requirements), looking]);
     } catch {
       return askForPayment(path, "unreadable payment");
     }
     if (!verified.isValid || !verified.payer) return askForPayment(path, verified.invalidReason ?? "invalid payment");
 
-    const payer = verified.payer as Address;
+    const payer = getAddress(verified.payer);
     const nonce = (payload.payload as { authorization?: { nonce?: string } }).authorization?.nonce;
     if (!nonce) return askForPayment(path, "unsupported payment");
     const payment = `${payer}:${nonce}`.toLowerCase();
-    await settle(payer);
 
     // From here to the reservation nothing is awaited, so concurrent requests cannot both pass.
     // A retry under the same Idempotency-Key, signed anew by the same payer, is not charged twice.
@@ -241,11 +266,13 @@ export function providerServer(options: Options): Server {
     if (refused.has(payer)) return askForPayment(path, "an earlier payment of yours reverted");
     if (usedPayments.has(payment)) return askForPayment(path, "payment already used");
     if (unsettled.has(payer)) return askForPayment(path, "your previous payment is not confirmed yet");
+    // cleared while this payment was being verified
+    if ((cleared.get(payer) ?? 0) > before) return askForPayment(path, "your balance has just changed, try again");
     usedPayments.add(payment);
     if (usedPayments.size > MAX_REMEMBERED_PAYMENTS) usedPayments.delete(usedPayments.keys().next().value!);
     unsettled.set(payer, null);
 
-    const answer = serve(body, routed.id, routed.amountIn, payload, payer, payment);
+    const answer = serve(body, routed.id, quoting, payload, payer, payment);
     remember(keys, answer);
     return answer;
   }

@@ -1,5 +1,5 @@
 // The seed service: what an exact amount of ETH buys in USDC, read live from Uniswap v4.
-import { type Address, type PublicClient, parseAbi, zeroAddress } from "viem";
+import { type Address, type ContractFunctionParameters, type PublicClient, parseAbi, zeroAddress } from "viem";
 
 const abi = parseAbi([
   "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
@@ -26,30 +26,35 @@ export type Quote = {
   blockNumber: string;
 };
 
+const multicallAbi = parseAbi(["function getBlockNumber() view returns (uint256)"]);
+
 export function quoter(client: PublicClient, quoterAddress: Address, usdc: Address) {
+  const multicall = client.chain!.contracts!.multicall3!.address;
   return async function quote(amountIn: bigint): Promise<Quote> {
-    const blockNumber = await client.getBlockNumber();
-    const results = await Promise.allSettled(
-      TIERS.map(async ([fee, tickSpacing]) => {
-        const { result } = await client.simulateContract({
-          address: quoterAddress,
-          abi,
-          functionName: "quoteExactInputSingle",
-          args: [
-            {
-              poolKey: { currency0: zeroAddress, currency1: usdc, fee, tickSpacing, hooks: zeroAddress },
-              zeroForOne: true,
-              exactAmount: amountIn,
-              hookData: "0x",
-            },
-          ],
-          blockNumber,
-        });
-        return { fee, amountOut: result[0] };
-      }),
-    );
+    const contracts: ContractFunctionParameters[] = [
+      { address: multicall, abi: multicallAbi, functionName: "getBlockNumber" },
+      ...TIERS.map(([fee, tickSpacing]) => ({
+        address: quoterAddress,
+        abi,
+        functionName: "quoteExactInputSingle",
+        args: [
+          {
+            poolKey: { currency0: zeroAddress, currency1: usdc, fee, tickSpacing, hooks: zeroAddress },
+            zeroForOne: true,
+            exactAmount: amountIn,
+            hookData: "0x",
+          },
+        ],
+      })),
+    ];
+    // One round trip for the block and every tier. A batch size of 0 turns splitting off.
+    const [block, ...results] = await client.multicall({ contracts, batchSize: 0 });
+    if (block.status !== "success") throw new Error("no block number");
     // A tier with no pool reverts; none answering means there is no quote.
-    const quotes = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
+    const quotes = TIERS.flatMap(([fee], i) => {
+      const result = results[i];
+      return result.status === "success" ? [{ fee, amountOut: (result.result as readonly bigint[])[0] }] : [];
+    });
     if (quotes.length === 0) throw new Error("no pool can quote this amount");
     const best = quotes.reduce((a, b) => (b.amountOut > a.amountOut ? b : a));
     return {
@@ -58,7 +63,7 @@ export function quoter(client: PublicClient, quoterAddress: Address, usdc: Addre
       amountInWei: String(amountIn),
       amountOut: String(best.amountOut),
       poolFee: best.fee,
-      blockNumber: String(blockNumber),
+      blockNumber: String(block.result),
     };
   };
 }

@@ -82,7 +82,7 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
         maxTimeoutSeconds: 60,
         extra: { name, version },
       },
-      settlement: selfSettlement(client, transport, sepolia, provider),
+      settlement: selfSettlement(client, sepolia, provider),
       quote: quoter(client, env("V4_QUOTER"), env("USDC_SEPOLIA")),
       replayMs: 60_000,
       dropMs: 60_000,
@@ -115,7 +115,9 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
 
   /** Wait until the provider has no transaction pending. */
   const mined = async () => {
-    for (;;) {
+    // a few blocks: a transfer still pending after that is stuck
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
       const [pending, latest] = await Promise.all(
         (["pending", "latest"] as const).map((blockTag) =>
           client.getTransactionCount({ address: provider.address, blockTag }),
@@ -124,6 +126,7 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
       if (pending === latest) return;
       await new Promise((done) => setTimeout(done, 500));
     }
+    assert.fail("the provider's transactions were not mined");
   };
   const sentByProvider = () => client.getTransactionCount({ address: provider.address, blockTag: "pending" });
 

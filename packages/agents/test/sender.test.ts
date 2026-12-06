@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Hex, toHex } from "viem";
-import { type Receipt, createSender } from "../src/sender.ts";
+import { type Receipt, createNonceQueue, createSender } from "../src/sender.ts";
 
 const tick = () => new Promise<void>((done) => setImmediate(done));
 const ok = async (hash: Hex): Promise<Receipt> => ({ transactionHash: hash, status: "success" });
@@ -76,4 +76,42 @@ test("a replaced or reverted transaction is a failure", async () => {
     /was replaced by/,
   );
   await assert.rejects(send(broadcast, async (hash) => ({ transactionHash: hash, status: "reverted" })), /reverted/);
+});
+
+test("a remembered nonce is asked for once, and again after a failed broadcast or a reset", async () => {
+  let asked = 0;
+  let count = 5;
+  const queue = createNonceQueue(
+    async () => {
+      asked++;
+      return count;
+    },
+    { remember: true },
+  );
+  const used: number[] = [];
+  const broadcast = async (nonce: number) => {
+    used.push(nonce);
+    return hashOf(nonce);
+  };
+  await queue.send(broadcast);
+  await queue.send(broadcast);
+  assert.deepEqual([used, asked], [[5, 6], 1]);
+
+  // a failed broadcast is not repeated: the node may have it
+  count = 11;
+  let attempts = 0;
+  await assert.rejects(
+    queue.send(async () => {
+      attempts++;
+      throw new Error("nonce too low");
+    }),
+  );
+  assert.equal(attempts, 1);
+  await queue.send(broadcast);
+  assert.deepEqual([used.at(-1), asked], [11, 2]);
+
+  queue.reset();
+  count = 3;
+  await queue.send(broadcast);
+  assert.equal(used.at(-1), 3);
 });

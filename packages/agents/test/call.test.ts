@@ -95,6 +95,44 @@ test("pays an offer within the limit with a signature from the given account", a
   assert.ok(valid);
 });
 
+test("the latency is both legs, without the time to sign between them", async () => {
+  const wall = paywall("1000", asset, []);
+  const delays = { offer: 0, offerBody: 0, paid: 0 };
+  const url = await serve((request, response) => {
+    if (request.headers["payment-signature"]) return void setTimeout(() => wall(request, response), delays.paid);
+    // the offer's headers, then its body
+    setTimeout(() => {
+      const end = response.end.bind(response);
+      response.end = ((body: string) => {
+        response.flushHeaders();
+        setTimeout(() => end(body), delays.offerBody);
+        return response;
+      }) as typeof response.end;
+      wall(request, response);
+    }, delays.offer);
+  });
+  const account = payer(mnemonic, 0, 6_000_000n, 4);
+  const slowSigner = {
+    ...account,
+    signTypedData: async (typed: Parameters<typeof account.signTypedData>[0]) => {
+      await new Promise((done) => setTimeout(done, 400));
+      return account.signTypedData(typed);
+    },
+  } as typeof account;
+  const measure = async (next: Partial<typeof delays>) => {
+    Object.assign(delays, { offer: 0, offerBody: 0, paid: 0 }, next);
+    const sample = await paidCall(url, {}, slowSigner, limits);
+    assert.ok(sample.ok);
+    return sample.latencyMs;
+  };
+  const none = await measure({});
+  assert.ok(none < 300, String(none));
+  for (const next of [{ offer: 300 }, { offerBody: 300 }, { paid: 300 }, { offer: 150, paid: 150 }]) {
+    const latency = await measure(next);
+    assert.ok(latency >= 290 && latency < 600, `${JSON.stringify(next)}: ${latency}`);
+  }
+});
+
 test("never pays above the limit or in another asset", async () => {
   const paid: any[] = [];
   const account = payer(mnemonic, 0, 6_000_000n, 1);

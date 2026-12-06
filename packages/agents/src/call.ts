@@ -101,7 +101,7 @@ export type PayLimits = {
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-async function readJson(response: Response): Promise<unknown> {
+async function readText(response: Response): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of response.body ?? []) {
@@ -109,7 +109,7 @@ async function readJson(response: Response): Promise<unknown> {
     if (size > MAX_BODY_BYTES) throw new Error("response too large");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /** POST `request`, paying through x402 if asked. Any failure is an unavailable sample. */
@@ -134,20 +134,36 @@ export async function paidCall(
         (o) => o.asset.toLowerCase() === limits.asset.toLowerCase() && BigInt(o.amount) <= limits.maxPrice,
       ),
     );
-  const start = performance.now();
-  const latencyMs = () => performance.now() - start;
+  // The time of every request and its answer, the offer's and the paid one's, as a buyer waits for
+  // both. What this side does between them, signing included, is not the provider's.
+  let spent = 0;
+  const timed = async <T>(work: () => Promise<T>): Promise<T> => {
+    const start = performance.now();
+    try {
+      return await work();
+    } finally {
+      spent += performance.now() - start;
+    }
+  };
+  const send: typeof fetch = (input, init) =>
+    timed(async () => {
+      const response = await fetch(input, init);
+      if (response.status !== 402) return response;
+      // the offer's body is part of its leg, and a provider could be slow in sending it
+      return new Response(await readText(response), response);
+    });
   try {
-    const response = await wrapFetchWithPayment(fetch, client)(url, {
+    const response = await wrapFetchWithPayment(send, client)(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(request),
       redirect: "error",
       signal: AbortSignal.timeout(limits.timeoutMs),
     });
-    if (!response.ok) return { ok: false, latencyMs: latencyMs() };
-    const body = await readJson(response);
-    return { ok: true, latencyMs: latencyMs(), body };
+    if (!response.ok) return { ok: false, latencyMs: spent };
+    const body: unknown = await timed(async () => JSON.parse(await readText(response)));
+    return { ok: true, latencyMs: spent, body };
   } catch {
-    return { ok: false, latencyMs: latencyMs() };
+    return { ok: false, latencyMs: spent };
   }
 }
