@@ -1,0 +1,26 @@
+{
+  "name": "@ether8/watcher",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/watcher.ts",
+    "./bal": "./src/bal.ts",
+    "./policy": "./src/policy.ts",
+    "./alarms": "./src/alarms.ts",
+    "./tree": "./src/tree.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "watch": "node --dns-result-order=ipv4first src/cli.ts follow",
+    "backfill": "node --dns-result-order=ipv4first src/cli.ts backfill"
+  },
+  "dependencies": {
+    "viem": "^2"
+  },
+  "devDependencies": {
+    "@ether8/sdk": "file:../sdk",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

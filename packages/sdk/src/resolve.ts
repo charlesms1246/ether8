@@ -75,19 +75,17 @@ type Records = {
   addr: Address | undefined;
 };
 
-/** Read every record of `name` in one call, or null if no resolver serves it. */
-async function readRecords(
+/**
+ * Run resolver `calls` for `name` through the Universal Resolver in one multicall, or null if no
+ * resolver serves it. A call the resolver rejected comes back as its error data.
+ */
+export async function readMulticall(
   client: ReturnType<typeof createPublicClient>,
   universalResolver: Address,
   name: string,
-  blockNumber: bigint,
-): Promise<Records | null> {
-  const node = namehash(name);
-  const calls = [
-    ...TEXT_KEYS.map((key) => encodeFunctionData({ abi, functionName: "text", args: [node, key] })),
-    ...DATA_KEYS.map((key) => encodeFunctionData({ abi, functionName: "data", args: [node, key] })),
-    encodeFunctionData({ abi, functionName: "addr", args: [node] }),
-  ];
+  calls: readonly Hex[],
+  blockNumber?: bigint,
+): Promise<readonly Hex[] | null> {
   let result: Hex;
   try {
     [result] = await client.readContract({
@@ -106,7 +104,24 @@ async function readRecords(
     // Anything else, transport faults included, is not an answer.
     throw error;
   }
-  const parts = decodeFunctionResult({ abi, functionName: "multicall", data: result });
+  return decodeFunctionResult({ abi, functionName: "multicall", data: result });
+}
+
+/** Read every record of `name` in one call, or null if no resolver serves it. */
+async function readRecords(
+  client: ReturnType<typeof createPublicClient>,
+  universalResolver: Address,
+  name: string,
+  blockNumber: bigint,
+): Promise<Records | null> {
+  const node = namehash(name);
+  const calls = [
+    ...TEXT_KEYS.map((key) => encodeFunctionData({ abi, functionName: "text", args: [node, key] })),
+    ...DATA_KEYS.map((key) => encodeFunctionData({ abi, functionName: "data", args: [node, key] })),
+    encodeFunctionData({ abi, functionName: "addr", args: [node] }),
+  ];
+  const parts = await readMulticall(client, universalResolver, name, calls, blockNumber);
+  if (!parts) return null;
   // A call the resolver rejected comes back as error data; treat that record as absent.
   const read = <T>(index: number, functionName: "text" | "data" | "addr"): T | undefined => {
     try {

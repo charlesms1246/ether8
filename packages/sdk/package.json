@@ -4,7 +4,10 @@
   "type": "module",
   "exports": {
     ".": "./src/resolve.ts",
-    "./buy": "./src/buy.ts"
+    "./buy": "./src/buy.ts",
+    "./verify": "./src/verify.ts",
+    "./route": "./src/route.ts",
+    "./alarms": "./src/alarms.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -13,6 +16,7 @@
     "release": "node src/cli.ts release"
   },
   "dependencies": {
+    "@ether8/ensip28": "file:../ensip28",
     "@ether8/names": "file:../names",
     "viem": "^2"
   },

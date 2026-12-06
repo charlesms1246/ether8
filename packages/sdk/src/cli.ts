@@ -4,15 +4,21 @@
 //   node src/cli.ts release --order 0x… --record '<json from buy>' --response 0x… --provider-sig 0x…
 //   node src/cli.ts dispute --order 0x… --record '<json from buy>'
 //   node src/cli.ts refund --order 0x… --record '<json from buy>'
+//   node src/cli.ts route --intent swap-eth-usd --alarms http://127.0.0.1:8787 [--request-id id]
+//     (dry run: resolves, verifies every routed provider, and prints the one it would call)
 //
-// Environment: BUYER_PRIVATE_KEY (never printed), SEPOLIA_RPC_URL or --rpc, UNIVERSAL_ROUTER,
+// Environment: BUYER_PRIVATE_KEY (never printed; not needed by route), ENS_UNIVERSAL_RESOLVER,
+// ERC8004_IDENTITY_REGISTRY, PROVIDERBOOK_ADDRESS, ROOT_LABEL and ETHER8_FROM_BLOCK for route, SEPOLIA_RPC_URL or --rpc, UNIVERSAL_ROUTER,
 // ROUTE_HOOK unless --hook is given. Prints JSON. Errors print viem's short message only: the full
 // message can carry the RPC URL, which usually holds an API key.
 import { parseArgs } from "node:util";
-import { type Address, BaseError, type Hex, parseEther } from "viem";
+import { type Address, BaseError, type Hex, type PublicClient, createPublicClient, http, parseEther } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
+import { AlarmFeed } from "./alarms.ts";
 import { type Record, buy, dispute, refund, release } from "./buy.ts";
+import { CircuitBreaker, route } from "./route.ts";
+import { buyerContext, chainDirectory } from "./verify.ts";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -27,6 +33,8 @@ const { positionals, values } = parseArgs({
     record: { type: "string" },
     response: { type: "string" },
     "provider-sig": { type: "string" },
+    alarms: { type: "string" },
+    "request-id": { type: "string" },
   },
 });
 
@@ -75,12 +83,44 @@ async function main() {
       providerSignature: required(values["provider-sig"], "--provider-sig") as Hex,
     });
     console.log(json({ txHash }));
+  } else if (command === "route") {
+    const rpcUrl = required(values.rpc ?? process.env.SEPOLIA_RPC_URL, "--rpc or SEPOLIA_RPC_URL");
+    const client = createPublicClient({ chain: sepolia, transport: http(rpcUrl), ccipRead: false }) as PublicClient;
+    const universalResolver = required(process.env.ENS_UNIVERSAL_RESOLVER, "ENS_UNIVERSAL_RESOLVER") as Address;
+    const identityRegistry = required(process.env.ERC8004_IDENTITY_REGISTRY, "ERC8004_IDENTITY_REGISTRY") as Address;
+    const rootName = `${required(process.env.ROOT_LABEL, "ROOT_LABEL")}.eth`;
+    const from = process.env.ETHER8_FROM_BLOCK;
+    const verify = buyerContext({
+      client,
+      universalResolver,
+      rootName,
+      identityRegistry,
+      alarms: new AlarmFeed(required(values.alarms, "--alarms"), { head: () => client.getBlockNumber({ cacheTime: 0 }) }),
+      directory: chainDirectory(client, {
+        providerBook: required(process.env.PROVIDERBOOK_ADDRESS, "PROVIDERBOOK_ADDRESS") as Address,
+        identityRegistry,
+        universalResolver,
+        rootName,
+        fromBlock: from ? BigInt(from) : undefined,
+        labels: process.env.PROVIDER_LABELS?.split(","),
+      }),
+      now: async () => (await client.getBlock()).timestamp,
+    });
+    const routed = await route({
+      intent: required(values.intent, "--intent"),
+      resolver: { rpcUrl, universalResolver },
+      verify,
+      breaker: new CircuitBreaker(),
+      requestId: values["request-id"],
+      call: async (target) => target,
+    });
+    console.log(json(routed));
   } else if (command === "dispute") {
     console.log(json({ txHash: await dispute(order()) }));
   } else if (command === "refund") {
     console.log(json({ txHash: await refund(order()) }));
   } else {
-    throw new Error("usage: cli.ts buy|release|dispute|refund …");
+    throw new Error("usage: cli.ts buy|release|dispute|refund|route …");
   }
 }
 
