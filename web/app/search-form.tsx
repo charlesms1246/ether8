@@ -1,9 +1,15 @@
-// A plain GET form: it works without JavaScript and keeps the query in the URL.
+import { DICTIONARY } from "@ether8/names";
+import Form from "next/form";
+
+// Submits to /?q=…, so every answer has a shareable URL. next/form navigates on the client when
+// JavaScript is there and falls back to a plain GET form when it is not.
 export function SearchForm({ defaultValue }: { defaultValue?: string }) {
   return (
-    <form action="/name" method="get" role="search" className="search">
-      <label htmlFor="q">Name to resolve</label>
-      <div className="search-row">
+    <Form action="/" role="search">
+      <label htmlFor="q" className="sr-only">
+        Name to resolve
+      </label>
+      <div className="search-box">
         <input
           id="q"
           name="q"
@@ -13,14 +19,17 @@ export function SearchForm({ defaultValue }: { defaultValue?: string }) {
           defaultValue={defaultValue}
           placeholder="best.swap-eth-usd"
           autoComplete="off"
+          autoCapitalize="none"
           spellCheck={false}
-          aria-describedby="q-help"
+          aria-describedby="q-scope"
         />
-        <button type="submit">Resolve</button>
+        <button type="submit" className="button">
+          Resolve
+        </button>
       </div>
-      <p id="q-help" className="muted">
-        A name under the root, with or without the root suffix; misspellings and unseen variants are allowed.
+      <p id="q-scope" className="scope">
+        Names under <span className="name">{DICTIONARY.root}</span>, resolved live on Sepolia through ENSv2. Misspellings are fine.
       </p>
-    </form>
+    </Form>
   );
 }

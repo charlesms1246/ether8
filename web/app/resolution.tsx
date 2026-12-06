@@ -1,32 +1,14 @@
-import type { Metadata } from "next";
+// The answer to a search: one card with the resolved name, its holder, status and family, a
+// one-line reason, and the full resolution path behind Details. The resolution itself is
+// lib/search.ts; nothing here decides anything the SDK or the resolver does not.
+import { DICTIONARY, parseName } from "@ether8/names";
 import Link from "next/link";
-import { Suspense } from "react";
+import type { ReactNode } from "react";
 import { liveCanonicalSearch, liveProviders, searchOnce } from "@/lib/live";
 import type { Provider } from "@/lib/providers";
 import { validateQuery } from "@/lib/query";
 import type { Search } from "@/lib/search";
-import { SearchForm } from "../search-form";
-import { Addr, Badge, KV, Loading, NameLink, Section, Unavailable, Weights, time, TableWrap } from "../ui";
-
-export const metadata: Metadata = { title: "Ether8: resolve a name" };
-
-type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
-
-/** A cold cache reads several contracts and log ranges; allow it time to finish. */
-export const maxDuration = 30;
-
-export default function NamePage({ searchParams }: Props) {
-  return (
-    <>
-      <p className="small">
-        <Link href="/">← All sections</Link>
-      </p>
-      <Suspense fallback={<Loading what="the name" />}>
-        <Resolution searchParams={searchParams} />
-      </Suspense>
-    </>
-  );
-}
+import { Addr, Badge, KV, NameLink, Section, Unavailable, Weights, time, TableWrap } from "./ui";
 
 /** SearchResolver index entry statuses (SearchResolver.sol: listed 0 < live 1 < routable 2). */
 const ENTRY_STATUS = ["listed", "live", "routable"];
@@ -39,53 +21,220 @@ const REASONS: Record<string, string> = {
   ambiguous_intent: "the intent label reads as more than one intent",
 };
 
-async function Resolution({ searchParams }: Props) {
-  const raw = (await searchParams).q;
-  const query = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
-  if (!query) {
+const ROOT_SUFFIX = `.${DICTIONARY.root}`;
+const stripRoot = (name: string) => (name.endsWith(ROOT_SUFFIX) ? name.slice(0, -ROOT_SUFFIX.length) : name);
+
+/** A name in mono, with the root suffix quietened. */
+function NameText({ name }: { name: string }) {
+  const short = stripRoot(name);
+  return (
+    <span className="name">
+      {short}
+      {short !== name ? <span className="root">{ROOT_SUFFIX}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * The canonical name with what differs from the typed one marked: labels are aligned from the
+ * right (the root), and within a label only the changed middle is marked.
+ */
+function Corrected({ typed, canonical }: { typed: string; canonical: string }) {
+  const t = stripRoot(typed).split(".");
+  const c = stripRoot(canonical).split(".");
+  const offset = c.length - t.length;
+  const parts: ReactNode[] = c.map((label, i) => {
+    const was = t[i - offset];
+    if (was === label) return label;
+    if (was === undefined) return <mark key={i}>{label}</mark>;
+    let pre = 0;
+    while (pre < label.length && pre < was.length && label[pre] === was[pre]) pre++;
+    let post = 0;
+    while (post < label.length - pre && post < was.length - pre && label[label.length - 1 - post] === was[was.length - 1 - post]) post++;
+    const mid = label.slice(pre, label.length - post);
+    if (!mid) return <mark key={i}>{label}</mark>;
     return (
-      <Section id="resolve" title="Resolve a name">
-        <SearchForm />
-      </Section>
+      <span key={i}>
+        {label.slice(0, pre)}
+        <mark>{mid}</mark>
+        {label.slice(label.length - post)}
+      </span>
     );
-  }
+  });
+  return (
+    <span className="name">
+      {parts.flatMap((part, i) => (i === 0 ? [part] : [".", part]))}
+    </span>
+  );
+}
+
+function Card({ title, before, children }: { title: ReactNode; before?: ReactNode; children: ReactNode }) {
+  return (
+    <article className="answer" aria-labelledby="answer-name">
+      {before}
+      <h2 id="answer-name" className="answer-name">
+        {title}
+      </h2>
+      {children}
+    </article>
+  );
+}
+
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const FAMILY = { organic: <Badge tone="neutral">Organic</Badge>, sponsored: <Badge tone="warn">Sponsored</Badge> };
+
+/** Resolves what was typed and shows the answer card. */
+export async function Answer({ query }: { query: string }) {
   // Validated before anything reads the chain; an invalid name costs no RPC or gateway call.
   const valid = validateQuery(query);
-  const shown = query.slice(0, 300);
+  const typed = query.slice(0, 300);
   if (!valid.ok) {
     return (
-      <>
-        <Section id="resolve" title="Resolve a name">
-          <SearchForm defaultValue={shown} />
-        </Section>
-        <Section id="answer" title="Not a name that can be resolved">
-          <p role="alert" className="notice">
-            {valid.message}
-          </p>
-        </Section>
-      </>
+      <Card title={<span className="name">{typed}</span>}>
+        <p role="alert" className="answer-plain">
+          Not a name that can be resolved. {valid.message}
+        </p>
+      </Card>
     );
   }
   const [result, providers] = await Promise.all([
     valid.canonical ? liveCanonicalSearch(valid.name) : searchOnce(query, valid.name),
     liveProviders(),
   ]);
+  if (!result.ok) {
+    return (
+      <Card title={<NameText name={valid.name} />}>
+        <div className="answer-plain">
+          <Unavailable what="Resolution" reason={result.error} />
+        </div>
+      </Card>
+    );
+  }
+  const s = result.value;
   const labels = new Map<string, string>();
   if (providers.ok) for (const p of providers.value.providers) if (p.label) labels.set(p.address, p.label);
-  const provider = providers.ok && result.ok ? (providers.value.providers.find((p) => p.name === result.value.name) ?? null) : null;
+  const provider = providers.ok ? (providers.value.providers.find((p) => p.name === s.name) ?? null) : null;
+
+  // The name an agent acts on: the dictionary's reading, else the gateway's corrected name.
+  const canonical = s.sdk?.name ?? null;
+  const parsed = canonical ? parseName(canonical) : null;
+  const family = parsed?.match ? parsed.family : null;
+  const verdict = s.sdk;
+  const live = verdict?.ok && verdict.answer.state === "live" ? verdict.answer : null;
+
+  let body: ReactNode;
+  if (canonical && verdict) {
+    body = (
+      <>
+        <p className="answer-badges">
+          {!verdict.ok ? (
+            <Badge tone="neutral">status unavailable</Badge>
+          ) : live ? (
+            <Badge tone="good">Live</Badge>
+          ) : (
+            <Badge tone={verdict.answer.state === "refused" ? "bad" : "neutral"}>
+              {cap(verdict.answer.state.replace(/_/g, " "))}
+              {"reason" in verdict.answer && verdict.answer.reason ? `: ${String(verdict.answer.reason).replace(/_/g, " ")}` : ""}
+            </Badge>
+          )}
+          {family ? FAMILY[family] : null}
+        </p>
+        {!verdict.ok ? (
+          <div className="answer-plain">
+            <Unavailable what="SDK verdict" reason={verdict.error} />
+          </div>
+        ) : live ? (
+          <dl className="answer-facts">
+            <div>
+              <dt>Holder</dt>
+              <dd>
+                <Addr address={live.holder} label={labels.get(live.holder)} />
+              </dd>
+            </div>
+            <div>
+              <dt>Why</dt>
+              <dd>
+                {live.family === "sponsored" ? "Sponsored: routing sold in the Uniswap auction" : "Ranked on probe-verified reliability alone"}, epoch {live.epoch.toString()}{" "}
+                (<span className="nowrap">{live.rankingRule}</span>).{" "}
+                <span className="muted">Resolve again from {time(live.validUntil)}.</span>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="answer-plain muted">Not live, so an agent must not pay on this name. Details shows why.</p>
+        )}
+      </>
+    );
+  } else if (provider) {
+    body = (
+      <>
+        <p className="answer-badges">
+          <Badge tone="neutral">Provider</Badge>
+        </p>
+        <dl className="answer-facts">
+          <div>
+            <dt>Address</dt>
+            <dd>
+              <Addr address={provider.address} label={provider.label} />
+            </dd>
+          </div>
+          <div>
+            <dt>Why</dt>
+            <dd>A provider&rsquo;s own name, not a title: it is not ranked or sold.</dd>
+          </div>
+        </dl>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <p className="answer-badges">
+          <Badge tone="neutral">No match</Badge>
+        </p>
+        {s.gateway.state === "offline" ? (
+          <div className="answer-plain">
+            <Unavailable what="Search gateway" reason={s.gateway.reason} />
+          </div>
+        ) : s.gateway.state === "answered" && s.gateway.answer?.canonical === "" ? (
+          <p className="answer-plain">The search gateway found no name for this query, so the resolver serves the default record: no address.</p>
+        ) : (
+          <p className="answer-plain">
+            {s.reading.match ? "No record answers this name." : `No reading: ${REASONS[s.reading.reason] ?? s.reading.reason}.`}
+          </p>
+        )}
+      </>
+    );
+  }
+
+  const readAs = canonical && canonical !== s.name;
   return (
-    <>
-      <Section id="resolve" title="Resolve a name">
-        <SearchForm defaultValue={shown} />
-      </Section>
-      {!result.ok ? (
-        <Section id="answer" title={valid.name}>
-          <Unavailable what="Resolution" reason={result.error} />
-        </Section>
-      ) : (
-        <Detail s={result.value} typed={shown} labels={labels} provider={provider} />
-      )}
-    </>
+    <Card
+      before={
+        readAs ? (
+          <p className="read-as">
+            Read as <Corrected typed={s.name} canonical={canonical} />
+            <span className="sr-only"> (the corrected part is marked)</span>
+          </p>
+        ) : null
+      }
+      title={<NameText name={canonical ?? s.name} />}
+    >
+      {body}
+      <div className={live ? "answer-actions" : "answer-actions no-use"}>
+        {live ? (
+          <Link className="button" href={`/connect?intent=${encodeURIComponent(live.intent)}`}>
+            Use this
+          </Link>
+        ) : null}
+        <details className="more">
+          <summary className="button-quiet">Details</summary>
+          <div className="path">
+            <Detail s={s} typed={typed} labels={labels} provider={provider} />
+          </div>
+        </details>
+      </div>
+    </Card>
   );
 }
 
@@ -95,7 +244,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
   const shownData = r ? Object.entries(r.data).filter(([k, v]) => v !== null && k !== "weights") : [];
   return (
     <>
-      <Section id="answer" title={s.name}>
+      <Section level={3} id="lookup" title="Lookup">
         <KV
           items={[
             ["Typed", <span key="t" className="mono">{typed}</span>],
@@ -111,7 +260,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
               ) : s.gateway.state === "answered" && s.gateway.answer?.canonical ? (
                 // The exact parse failed but the gateway's bounded spelling correction found a name.
                 <span key="r">
-                  <NameLink name={s.gateway.answer.canonical} /> <Badge tone="warn">spelling corrected by the gateway</Badge>
+                  <NameLink name={s.gateway.answer.canonical} /> <Badge tone="neutral">spelling corrected by the gateway</Badge>
                 </span>
               ) : provider ? (
                 <span key="r">
@@ -129,7 +278,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
               s.path === "onchain" ? (
                 <Badge key="p" tone="good">on chain</Badge>
               ) : s.path === "gateway" ? (
-                <Badge key="p" tone="warn">through the search gateway (CCIP-Read)</Badge>
+                <Badge key="p" tone="neutral">through the search gateway (CCIP-Read)</Badge>
               ) : (
                 <Badge key="p" tone="neutral">unknown</Badge>
               ),
@@ -139,7 +288,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
         />
       </Section>
 
-      <Section id="records" title="Records" intro="What the name's resolver, found through the ENS Universal Resolver, returns for this name, with CCIP-Read followed: the gateway's signed answer goes to the resolver's callback, which checks it.">
+      <Section level={3} id="records" title="Records" intro="What the name's resolver, found through the ENS Universal Resolver, returns for this name, with CCIP-Read followed: the gateway's signed answer goes to the resolver's callback, which checks it.">
         {!r ? (
           <Unavailable what="Records" reason={s.recordsError ?? "no answer"} />
         ) : (
@@ -234,6 +383,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
       </Section>
 
       <Section
+        level={3}
         id="gateway"
         title="Gateway answer and proof"
         intro="A name with no record of its own is sent by the SearchResolver to the search gateway. Its signed answer maps the query to a canonical name and carries a Merkle proof that the intent is live in the committed index; the resolver checks both before answering."
@@ -283,7 +433,7 @@ function Detail({ s, typed, labels, provider }: { s: Search; typed: string; labe
         )}
       </Section>
 
-      <Section id="verdict" title="Agent verdict" intro="What the Ether8 SDK decides for the canonical reading (or, for a misspelling, the gateway's canonical name), with CCIP-Read off: only a live, unexpired record under the trusted root may be paid on.">
+      <Section level={3} id="verdict" title="Agent verdict" intro="What the Ether8 SDK decides for the canonical reading (or, for a misspelling, the gateway's canonical name), with CCIP-Read off: only a live, unexpired record under the trusted root may be paid on.">
         {!s.sdk ? (
           <p className="muted">Neither the dictionary nor the gateway gives a canonical name, so the SDK resolves nothing.</p>
         ) : !s.sdk.ok ? (

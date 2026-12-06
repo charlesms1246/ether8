@@ -1,64 +1,43 @@
 import { Suspense } from "react";
+import { Answer } from "./resolution";
 import { SearchForm } from "./search-form";
-import { AuctionSection } from "./sections/auction";
-import { ProvidersSection } from "./sections/providers";
-import { RouteSection } from "./sections/orders";
-import { ScoresSection } from "./sections/scores";
-import { TitlesSection } from "./sections/titles";
-import { TreeSection } from "./sections/tree";
-import { Loading, Section } from "./ui";
-
-const NAV = [
-  ["search", "Search"],
-  ["titles", "Titles"],
-  ["auction", "Auction"],
-  ["rejected", "Rejected bids"],
-  ["scores", "Scorebook"],
-  ["providers", "Providers"],
-  ["route", "Orders"],
-  ["tree", "Contracts"],
-] as const;
+import { Loading } from "./ui";
 
 /** A cold cache reads several contracts and log ranges; allow it time to finish. */
 export const maxDuration = 30;
 
-export default function Home() {
+export default function SearchPage({ searchParams }: PageProps<"/">) {
+  return (
+    <div className="page page-narrow">
+      <Suspense fallback={<Hero query="" />}>
+        <WithQuery searchParams={searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+function Hero({ query }: { query: string }) {
+  return (
+    <div className={query ? "search-hero has-answer" : "search-hero"}>
+      <h1 className={query ? "sr-only" : "wordmark"}>Ether8</h1>
+      <SearchForm defaultValue={query || undefined} key={query} />
+    </div>
+  );
+}
+
+async function WithQuery({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const raw = (await searchParams).q;
+  const query = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
   return (
     <>
-      <nav aria-label="Sections" className="nav">
-        <ul>
-          {NAV.map(([id, label]) => (
-            <li key={id}>
-              <a href={`#${id}`}>{label}</a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <Section
-        id="search"
-        title="Search is resolution"
-        intro="Type a name such as best.swap-eth-usd, cheapest.swap-eth-usd or a misspelling. It is resolved through the ENS Universal Resolver with CCIP-Read on, exactly as an agent would."
-      >
-        <SearchForm />
-      </Section>
-      <Suspense fallback={<Loading what="titles" />}>
-        <TitlesSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="the auction" />}>
-        <AuctionSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="the scorebook" />}>
-        <ScoresSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="providers" />}>
-        <ProvidersSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="RouteHook orders" />}>
-        <RouteSection />
-      </Suspense>
-      <Suspense fallback={<Loading what="the contract tree" />}>
-        <TreeSection />
-      </Suspense>
+      <Hero query={query} />
+      <div aria-live="polite">
+        {query ? (
+          <Suspense key={query} fallback={<Loading what={query.slice(0, 80)} />}>
+            <Answer query={query} />
+          </Suspense>
+        ) : null}
+      </div>
     </>
   );
 }

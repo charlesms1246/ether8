@@ -30,6 +30,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   rewrites: async () => agentRewrites,
+  // The old name page is now the answer on the search page; the query string is carried over.
+  redirects: async () => [{ source: "/name", destination: "/", permanent: true }],
   experimental: {
     agentFeedback: true,
   },
