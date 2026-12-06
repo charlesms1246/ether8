@@ -6,6 +6,7 @@
  * below is at least 4.5:1 (AA), and the accent and focus ring at least 3:1 against the canvas.
  */
 :root {
+  color-scheme: light;
   --bg: #ffffff;
   --surface: #f6f6f7;
   --fg: #18181b;
@@ -41,29 +42,6 @@
 
   --font-ui: var(--font-geist-sans), system-ui, sans-serif;
   --font-name: var(--font-geist-mono), ui-monospace, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111113;
-    --surface: #1a1a1e;
-    --fg: #ececef;
-    --muted: #a3a3ad;
-    --line: #2d2d33;
-    --line-strong: #6e6e78;
-    --accent: #93a5ff;
-    --on-accent: #111113;
-    --halo: rgb(147 165 255 / 0.18);
-    --mark-bg: rgb(147 165 255 / 0.2);
-    --good-bg: #13301f;
-    --good-fg: #a8e6bd;
-    --sponsored-bg: #352409;
-    --sponsored-fg: #f6cf87;
-    --bad-bg: #3a1515;
-    --bad-fg: #f8b4b4;
-    --neutral-bg: #26262c;
-    --neutral-fg: #e2e2e6;
-  }
 }
 
 @theme inline {
@@ -231,11 +209,15 @@ main,
   background: var(--bg);
   mask: url("/brand/ether8_icon.svg") center / contain no-repeat;
 }
-/* The brand loop sits left of the account buttons, as tall as they are. */
+/* The brand loop sits at the top left, as tall as the account buttons. */
+.header-brand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .brand-loop {
   display: block;
   line-height: 0;
-  margin-right: var(--s2);
 }
 .brand-loop img {
   display: block;
@@ -1492,7 +1474,7 @@ table.dense td {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
   }
-  .site-header > span:first-child {
+  .header-brand {
     display: none;
   }
   .chain-select {

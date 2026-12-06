@@ -5,16 +5,14 @@ export function Logo() {
 }
 
 /**
- * The looping brand animation in the header's empty top-right space (search and auction): light
- * or dark by colour scheme, and the static wordmark when reduced motion is asked for. Decorative,
- * since the nav already names the site.
+ * The looping brand animation at the header's top left (search and auction), with the static
+ * wordmark when reduced motion is asked for. The site is light only. Decorative, since the nav
+ * already names the site.
  */
 export function BrandLoop() {
   return (
-    <picture className="brand-loop">
-      <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcSet="/brand/ether8-wordmark-dark.svg" />
+    <picture className="brand-loop" aria-hidden="true">
       <source media="(prefers-reduced-motion: reduce)" srcSet="/brand/ether8-wordmark-light.svg" />
-      <source media="(prefers-color-scheme: dark)" srcSet="/brand/ether8-loop-dark.svg" />
       <img src="/brand/ether8-loop-light.svg" alt="" aria-hidden="true" height={40} />
     </picture>
   );
