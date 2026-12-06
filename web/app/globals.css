@@ -1494,31 +1494,35 @@ table.dense td {
 }
 
 /*
- * Search and auction fit the viewport on a desktop (the user, 2026-12-06): the page never
- * scrolls; long content scrolls inside its own area. Explore, connect and provider pages scroll as
+ * Search, auction and connect fit the viewport on a desktop (the user, 2026-12-06): the page never
+ * scrolls; long content scrolls inside its own area. Explore and provider pages scroll as
  * usual, and so does any screen too small for the fixed layout.
  */
 @media (min-width: 70rem) and (min-height: 40rem) {
   html:has(.search-page),
-  html:has(.page-terminal) {
+  html:has(.page-terminal),
+  html:has(.connect-page) {
     height: 100%;
     overflow: hidden;
   }
   body:has(.search-page),
-  body:has(.page-terminal) {
+  body:has(.page-terminal),
+  body:has(.connect-page) {
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
   }
   body:has(.search-page) main,
-  body:has(.page-terminal) main {
+  body:has(.page-terminal) main,
+  body:has(.connect-page) main {
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
   /* The footer shrinks to one line here. */
   body:has(.search-page) .site-footer,
-  body:has(.page-terminal) .site-footer {
+  body:has(.page-terminal) .site-footer,
+  body:has(.connect-page) .site-footer {
     max-width: 90rem;
     flex-wrap: nowrap;
     align-items: center;
@@ -1527,11 +1531,13 @@ table.dense td {
     font-size: 0.8125rem;
   }
   body:has(.search-page) .site-footer p,
-  body:has(.page-terminal) .site-footer p {
+  body:has(.page-terminal) .site-footer p,
+  body:has(.connect-page) .site-footer p {
     max-width: none;
   }
   body:has(.search-page) .site-footer a,
-  body:has(.page-terminal) .site-footer a {
+  body:has(.page-terminal) .site-footer a,
+  body:has(.connect-page) .site-footer a {
     white-space: nowrap;
   }
 
@@ -1891,4 +1897,298 @@ table.dense td {
 }
 .bid-details[open] summary {
   margin-bottom: var(--s1);
+}
+
+/* Connect: the hub and endpoint, the three steps with tabbed snippets, and the tools by role. */
+.connect-page {
+  max-width: 76rem;
+}
+.connect-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 21rem) minmax(0, 1fr) minmax(0, 19rem);
+  grid-template-areas: "hub steps tools";
+  align-items: start;
+  gap: var(--s2);
+  padding-bottom: var(--s2);
+}
+.connect-panel {
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.connect-panel h2 {
+  margin: 0 0 var(--s1);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.connect-hub {
+  grid-area: hub;
+}
+.connect-steps {
+  grid-area: steps;
+}
+.connect-tools {
+  grid-area: tools;
+}
+.hub {
+  display: block;
+  width: 100%;
+  max-height: 11rem;
+  margin-bottom: var(--s1);
+}
+.hub-link {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.hub-client {
+  fill: var(--bg);
+  stroke: var(--line-strong);
+}
+.hub-client-label {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  fill: var(--fg);
+}
+.hub-halo {
+  fill: var(--halo);
+}
+.hub-core {
+  fill: var(--accent);
+}
+.hub-core-label {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--on-accent);
+}
+.hub-core-path {
+  font-family: var(--font-name);
+  font-size: 12px;
+  fill: var(--on-accent);
+}
+.endpoint {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.endpoint code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.copy-button.copy-icon {
+  width: 2rem;
+  padding: 0;
+  color: var(--fg);
+}
+.copy-button.copy-icon svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.copy {
+  flex: none;
+}
+.copy-button {
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  font-size: 0.8125rem;
+  background: var(--bg);
+}
+.copy-button:focus-visible,
+.tool-name:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.safety {
+  margin: var(--s2) 0 0;
+  font-size: 0.875rem;
+  color: var(--fg);
+}
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.steps > li {
+  position: relative;
+  padding-left: 2.25rem;
+  counter-increment: step;
+}
+.steps > li + li {
+  margin-top: var(--s2);
+}
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  line-height: 1.5rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--mark-bg);
+  border-radius: 999px;
+}
+.steps h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+.steps p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.snippet-tabs .tablist {
+  padding: 0;
+}
+.snippet-tabs [role="tab"] {
+  white-space: nowrap;
+}
+.snippet {
+  position: relative;
+  padding-top: var(--s1);
+}
+.snippet pre {
+  margin: var(--s1) 0 0;
+  padding: 0.75rem var(--s2);
+  overflow-x: auto;
+  font-family: var(--font-name);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.snippet .copy {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+}
+.tool-group {
+  display: grid;
+  grid-template-columns: 3.75rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--s1);
+  padding: 0.25rem 0;
+}
+.tool-group h3 {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tool-group ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tool-name {
+  min-height: 24px;
+  padding: 0 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.tool-name:hover {
+  border-color: var(--line-strong);
+}
+.tool-name[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--mark-bg);
+  border-color: var(--accent);
+}
+.tool-about {
+  margin: var(--s1) 0 0;
+  padding-top: var(--s1);
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.tool-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+@media (max-width: 70rem) {
+  .connect-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "hub" "steps" "tools";
+  }
+}
+
+/* Connect fits the viewport on a desktop: the snippet panel scrolls on its own if it must. */
+@media (min-width: 70rem) and (min-height: 40rem) {
+  .connect-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .connect-grid {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .connect-steps {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .connect-steps .steps {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .connect-steps .step-add {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .step-add > .tabs {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .step-add .tabpanel {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .step-add .tabpanel[hidden] {
+    display: none;
+  }
+  .connect-tools {
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
 }
