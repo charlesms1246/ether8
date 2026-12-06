@@ -2,7 +2,7 @@
 // blocks, real USDC and the real v4 pools, the transfer submitted by the provider itself.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { type AddressInfo } from "node:net";
+import { type AddressInfo, createServer as freePortServer } from "node:net";
 import { after, before, describe, test } from "node:test";
 import { type Address, createPublicClient, createTestClient, createWalletClient, erc20Abi, http, parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -13,7 +13,13 @@ import { fundedBy, selfSettlement } from "../src/chain.ts";
 import { quoter } from "../src/quote.ts";
 import { providerServer } from "../src/server.ts";
 
-const PORT = 8597;
+// A free port from the OS, so parallel runs and other sessions' anvils never collide.
+const PORT = await new Promise<number>((done) => {
+  const server = freePortServer().listen(0, "127.0.0.1", () => {
+    const { port } = server.address() as AddressInfo;
+    server.close(() => done(port));
+  });
+});
 const transport = http(`http://127.0.0.1:${PORT}`);
 const env = (key: string) => process.env[key] as Address;
 

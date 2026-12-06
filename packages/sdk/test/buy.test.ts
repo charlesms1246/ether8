@@ -2,6 +2,7 @@
 // on the fork (with stand-ins for the score, ranking and alias contracts, so a snapshot exists at
 // once) against the deployed PoolManager, Universal Router and USDC. Then a buyer pays in ETH
 // through `buy`, the provider delivers, and the buyer co-signs the release.
+import { type AddressInfo, createServer } from "node:net";
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -21,7 +22,13 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { buy, hookAbi, release, signReceipt } from "../src/buy.ts";
 
-const PORT = 8601;
+// A free port from the OS, so parallel runs and other sessions' anvils never collide.
+const PORT = await new Promise<number>((done) => {
+  const server = createServer().listen(0, "127.0.0.1", () => {
+    const { port } = server.address() as AddressInfo;
+    server.close(() => done(port));
+  });
+});
 const LOCAL = `http://127.0.0.1:${PORT}`;
 const CONTRACTS = fileURLToPath(new URL("../../../contracts", import.meta.url));
 const SDK = fileURLToPath(new URL("..", import.meta.url));
