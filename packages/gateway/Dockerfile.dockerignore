@@ -1,0 +1,4 @@
+**/node_modules
+**/test
+indexer/out/e2e-*
+indexer/out/*.partial.jsonl
