@@ -336,6 +336,34 @@ contract RoutingTest is Resolving, Ether8Routing {
         assertEq(r.providers.providers().length, 2);
     }
 
+    function test_theOperatorCannotOptAClaimedProviderIn() public {
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(ProviderBook.AlreadyClaimed.selector, alpha));
+        r.providers.list(alpha, "another-intent");
+
+        // an intent a provider was only listed in does not survive its claim
+        (address gamma, uint256 gammaKey) = _spawnUnclaimed("m4-gamma");
+        vm.prank(operator);
+        r.providers.list(gamma, "another-intent");
+        vm.startPrank(gamma);
+        _claimProvider(c, operator, "m4-gamma", gammaKey, INTENT);
+        vm.stopPrank();
+        assertFalse(r.providers.isMember(gamma, "another-intent"));
+        assertTrue(r.providers.isMember(gamma, INTENT));
+    }
+
+    function test_unlistRemovesOnlyAnUnclaimedListing() public {
+        address seeded = makeAddr("ether8-m4-seeded");
+        vm.startPrank(operator);
+        r.providers.list(seeded, INTENT);
+        r.providers.unlist(seeded);
+        vm.expectRevert(abi.encodeWithSelector(ProviderBook.NotActive.selector, alpha));
+        r.providers.unlist(alpha);
+        vm.stopPrank();
+        assertFalse(r.providers.isMember(seeded, INTENT));
+        assertEq(r.providers.providers().length, 2);
+    }
+
     function test_eligibleNeedsAClaimAnOptInAndTheFloor() public {
         address seeded = makeAddr("ether8-m4-seeded");
         vm.prank(operator);
@@ -420,6 +448,30 @@ contract RoutingTest is Resolving, Ether8Routing {
         vm.prank(probers[0]);
         r.scores.withdrawBond();
         assertEq(probers[0].balance, balance + 0.01 ether);
+    }
+
+    function test_aWithdrawnProbersSlotIsReused() public {
+        for (uint256 i = probers.length; i < r.scores.MAX_PROBERS(); ++i) {
+            _register(makeAddr(string.concat("ether8-m4-filler-", vm.toString(i))));
+        }
+        address late = makeAddr("ether8-m4-late");
+        vm.deal(late, 1 ether);
+        vm.prank(late);
+        vm.expectRevert(ScoreBook.Full.selector);
+        r.scores.registerProber{value: 0.01 ether}();
+
+        vm.prank(probers[2]);
+        r.scores.exitProber();
+        uint64 left = r.scores.currentEpoch();
+        for (uint64 e = r.scores.lastClosed() + 1; e <= left + 4; ++e) {
+            _close(e);
+        }
+        vm.prank(probers[2]);
+        r.scores.withdrawBond();
+
+        _register(late);
+        (address account,,) = r.scores.probers(2);
+        assertEq(account, late);
     }
 
     // What a prober or a provider can no longer do
@@ -509,9 +561,14 @@ contract RoutingTest is Resolving, Ether8Routing {
         r.providers.claim{value: PROVIDER_BOND}("m4-gamma");
     }
 
-    function test_theDrawSizeMustBeOdd() public {
+    function test_parametersThatWouldBreakScoringAreRefused() public {
         ScoreBook.Params memory params = _scoreParams(c);
         params.probersPerProvider = 4;
+        vm.expectRevert(ScoreBook.InvalidParams.selector);
+        new ScoreBook(r.providers, params, bytes32(0));
+
+        params = _scoreParams(c);
+        params.latencyRef = 0;
         vm.expectRevert(ScoreBook.InvalidParams.selector);
         new ScoreBook(r.providers, params, bytes32(0));
     }
@@ -565,6 +622,18 @@ contract RoutingTest is Resolving, Ether8Routing {
         r.scores.close(epoch);
         bytes16 share = bytes16(keccak256(abi.encode(probers[0], alpha, salt)));
         assertEq(r.scores.seedOf(epoch), keccak256(abi.encode(share, hash)));
+    }
+
+    /// @dev Closes made after an assignment's commit window has passed draw nobody for it.
+    function test_catchingUpSkipsDrawsThatNobodyCouldUse() public {
+        uint64 epoch = genesis + 3;
+        _goTo(epoch + 6, 10);
+        for (uint64 e = epoch; e < epoch + 6; ++e) {
+            r.scores.close(e);
+        }
+        // epoch + 5 can no longer be committed to, epoch + 6 still can
+        assertEq(r.scores.assignedTo(epoch + 5, probers[0]).length, 0);
+        assertEq(r.scores.assignedTo(epoch + 6, probers[0]).length, 2);
     }
 
     // Gas
