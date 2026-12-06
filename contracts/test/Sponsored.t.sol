@@ -21,6 +21,7 @@ interface IAuctionBids {
         external
         returns (uint256);
     function exitBid(uint256 bidId) external;
+    function exitPartiallyFilledBid(uint256 bidId, uint64 lastFullyFilledBlock, uint64 outbidBlock) external;
     function claimTokens(uint256 bidId) external;
 }
 
@@ -121,6 +122,39 @@ contract SponsoredTest is Scoring, Ether8Sponsored {
         vm.prank(operator);
         vm.expectRevert(SponsoredMarket.InvalidTerms.selector);
         s.market.open(INTENT, terms, uint64(block.number + 10), uint64(block.number + 12));
+    }
+
+    /// @dev Demand above the supply at the bid price: both bids are filled in part, refunded the
+    ///      rest, and the award still sees every claim.
+    function test_partlyFilledBidsAreClaimedBeforeTheAward() public {
+        _openAfterScores();
+        uint64 submitted = uint64(block.number);
+        _bid(alpha, "m4-alpha", 10e6);
+        vm.roll(block.number + 1);
+        _bid(beta, "m4-beta", 10e6);
+        vm.roll(block.number + 20);
+        (, RoutingUnits units) = s.market.sales(keccak256(bytes(INTENT)), sale + 1);
+
+        // 20 USDC at 0.02 a unit at most buys the 1,000 units on offer: both end at the price
+        vm.expectRevert();
+        IAuctionBids(auction).exitBid(0);
+        // the hint: the last checkpoint below the price, taken when the second bid arrived
+        IAuctionBids(auction).exitPartiallyFilledBid(0, submitted + 1, 0);
+        IAuctionBids(auction).claimTokens(0);
+        _round(sale, address(0));
+        _publish(sale + 1);
+        vm.expectPartialRevert(SponsoredMarket.ClaimsPending.selector);
+        s.market.award(INTENT);
+
+        IAuctionBids(auction).exitPartiallyFilledBid(1, submitted + 1, 0);
+        IAuctionBids(auction).claimTokens(1);
+        s.market.award(INTENT);
+        assertEq(_text(FEATURED, "ranking"), "sponsored");
+        assertGt(units.balanceOf(alpha), 0);
+        assertGt(units.balanceOf(beta), 0);
+        assertLe(units.balanceOf(auction), 1000e6 / 10_000);
+        console.log("units held, alpha / beta", units.balanceOf(alpha), units.balanceOf(beta));
+        console.log("units left in the auction", units.balanceOf(auction));
     }
 
     function test_theScheduleMustFitTheEpochs() public {

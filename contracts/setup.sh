@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 git submodule update --init -- lib/forge-std lib/contracts-v2 lib/v4-periphery lib/v4-hooks-public \
-    lib/continuous-clearing-auction
+    lib/continuous-clearing-auction lib/cca-eligibility
 git -C lib/contracts-v2 submodule update --init --depth 1 -- \
     contracts/lib/{openzeppelin-contracts,openzeppelin-contracts-upgradeable,ens-contracts,buffer,verifiable-factory,solady}
 git -C lib/v4-periphery submodule update --init --depth 1 -- lib/v4-core
