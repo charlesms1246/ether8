@@ -1,6 +1,6 @@
 // The buyer's command line.
 //
-//   node src/cli.ts buy --intent swap-eth-usd --max-eth 0.001 [--hook 0x…] --request \
+//   node src/cli.ts buy --intent swap-eth-usd [--qualifier best|featured] --max-eth 0.001 [--hook 0x…] --request \
 //     '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"quote_swap","arguments":{"amountInWei":"1000000000000000"}}}'
 //     The request is what the provider answers: an MCP tool call, at most 1,024 bytes, with the
 //     amount in wei (at most 1 ETH). Anything else is answered with a signed JSON-RPC error.
@@ -28,6 +28,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     intent: { type: "string" },
+    qualifier: { type: "string" },
     request: { type: "string" },
     "max-eth": { type: "string" },
     hook: { type: "string" },
@@ -63,6 +64,13 @@ const common = () => ({
   hook: required(values.hook ?? process.env.ROUTE_HOOK, "--hook or ROUTE_HOOK") as Address,
 });
 
+/** `--qualifier best` (the default) or `featured`. */
+function qualifier(): "best" | "featured" {
+  const value = values.qualifier ?? "best";
+  if (value !== "best" && value !== "featured") throw new Error("--qualifier must be best or featured");
+  return value;
+}
+
 /** The order a settlement acts on: its id and the record `buy` printed. */
 function order() {
   const raw = JSON.parse(required(values.record, "--record"));
@@ -77,6 +85,7 @@ async function main() {
       ...common(),
       universalRouter: required(values.router ?? process.env.UNIVERSAL_ROUTER, "--router or UNIVERSAL_ROUTER") as Address,
       intent: required(values.intent, "--intent"),
+      qualifier: qualifier(),
       request: required(values.request, "--request"),
       maxEth: parseEther(required(values["max-eth"], "--max-eth")),
     });

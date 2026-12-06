@@ -139,6 +139,8 @@ export type BuyParams = {
   universalRouter: Address;
   /** The intent's label, e.g. `swap-eth-usd`. */
   intent: string;
+  /** The organic title (`best`, the default) or the sponsored one (`featured`). */
+  qualifier?: Qualifier;
   /** The request the provider will serve; its hash is signed into the order. */
   request: Uint8Array | string;
   /** The most ETH to spend; what is left is swept back. */
@@ -168,12 +170,28 @@ function domain(chainId: number, hook: Address) {
   return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hook } as const;
 }
 
-/** The canonical `best.<intent>` node under the hook's root, which orders name. */
-export async function intentNode(client: PublicClient, hook: Address, intent: string): Promise<Hex> {
+/** Which of an intent's two titles an order is for: the organic one or the sponsored one. */
+export type Qualifier = "best" | "featured";
+
+/** The pool's name for the hook: the intent, or `featured.<intent>` for the sponsored pool. */
+export const poolIntent = (intent: string, qualifier: Qualifier = "best"): string => {
+  // a caller in plain JavaScript can pass anything: refuse before an order is signed for it
+  if (qualifier !== "best" && qualifier !== "featured") throw new Error("the qualifier must be best or featured");
+  return qualifier === "featured" ? `featured.${intent}` : intent;
+};
+
+/** The node of `<qualifier>.<intent>` under the hook's root, label by label, which orders name. */
+export async function intentNode(
+  client: PublicClient,
+  hook: Address,
+  intent: string,
+  qualifier: Qualifier = "best",
+): Promise<Hex> {
+  poolIntent(intent, qualifier);
   const aliases = await client.readContract({ address: hook, abi: hookAbi, functionName: "ALIASES" });
   const root = await client.readContract({ address: aliases, abi: aliasesAbi, functionName: "ROOT_NODE" });
   const node = keccak256(concatHex([root, labelhash(intent)]));
-  return keccak256(concatHex([node, labelhash("best")]));
+  return keccak256(concatHex([node, labelhash(qualifier)]));
 }
 
 /** Buy one call of `intent`, paid in ETH, in one Universal Router transaction. */
@@ -182,16 +200,17 @@ export async function buy(params: BuyParams): Promise<Bought> {
   const client = createPublicClient({ chain: params.chain, transport }) as PublicClient;
   const wallet = createWalletClient({ account: params.account, chain: params.chain, transport });
   const { hook, intent } = params;
+  const pool = poolIntent(intent, params.qualifier);
 
   const [routing, key, usdc, node, block] = await Promise.all([
-    client.readContract({ address: hook, abi: hookAbi, functionName: "routing", args: [intent] }),
-    client.readContract({ address: hook, abi: hookAbi, functionName: "poolKey", args: [intent] }),
+    client.readContract({ address: hook, abi: hookAbi, functionName: "routing", args: [pool] }),
+    client.readContract({ address: hook, abi: hookAbi, functionName: "poolKey", args: [pool] }),
     client.readContract({ address: hook, abi: hookAbi, functionName: "USDC" }),
-    intentNode(client, hook, intent),
+    intentNode(client, hook, intent, params.qualifier),
     client.getBlock(),
   ]);
   const [epoch, , price, fee] = routing;
-  if (epoch === 0n) throw new Error(`no routing snapshot for ${intent} yet`);
+  if (epoch === 0n) throw new Error(`no routing snapshot for ${pool} yet`);
 
   const request = toBytesHex(params.request);
   const order: Order = {
