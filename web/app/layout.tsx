@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
+import { SiteNav } from "./site-nav";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -27,16 +28,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Skip to content
         </a>
         <header className="site-header">
-          <h1 className="brand">
-            <Link href="/">Ether8</Link>
-          </h1>
-          <p className="tagline">Search as ENS resolution. Chain values are read live from Ethereum Sepolia; search answers come from the signed search gateway, and the root, qualifiers and intents from the published dictionary, checked against the hash pinned on chain.</p>
+          <Link href="/" className="brand">
+            Ether8
+          </Link>
+          <SiteNav />
         </header>
-        <main id="main" tabIndex={-1}>{children}</main>
+        <main id="main" tabIndex={-1}>
+          {children}
+        </main>
         <footer className="site-footer">
-          <p>
-            Read-only. Nothing here signs or sends a transaction. Data that cannot be read is shown as unavailable, never filled in.
-          </p>
+          <p>Read-only: nothing here signs or sends a transaction. Values are read live from Ethereum Sepolia; what cannot be read is shown as unavailable.</p>
+          <Link href="/explore">Explore the live state</Link>
         </footer>
       </body>
     </html>

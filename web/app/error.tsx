@@ -10,17 +10,17 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
   useEffect(() => heading.current?.focus(), []);
   const digest = error instanceof Error && "digest" in error ? String((error as Error & { digest?: string }).digest ?? "") : "";
   return (
-    <section className="section" role="alert" aria-labelledby="error-title">
-      <h2 id="error-title" ref={heading} tabIndex={-1}>
+    <section className="page page-narrow page-head" role="alert" aria-labelledby="error-title">
+      <h1 id="error-title" ref={heading} tabIndex={-1}>
         This part of the page could not be shown
-      </h2>
+      </h1>
       <p>Reading the chain failed in a way the page did not expect. No data is shown in its place.</p>
       {digest ? <p className="muted small">Reference: <span className="mono">{digest}</span></p> : null}
       <p>
         <button type="button" className="button" onClick={() => retry()}>
           Try again
         </button>{" "}
-        <Link href="/">Back to all sections</Link>
+        <Link href="/">Back to search</Link>
       </p>
     </section>
   );
