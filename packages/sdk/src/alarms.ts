@@ -39,6 +39,8 @@ export interface AlarmView {
   coversIntent(intent: string): boolean;
   /** Called with the provider whose consents must be checked again. */
   onInvalidate(listener: (provider: Address) => void): void;
+  /** Called with each blocking alarm as it is read, even if an ack for it comes in the same read. */
+  onRaised(listener: (alarm: FeedAlarm) => void): void;
 }
 
 /** Roles whose change can redirect every title of the tree. */
@@ -86,6 +88,7 @@ export class AlarmFeed implements AlarmView {
   private readonly alarms = new Map<string, FeedAlarm>();
   private readonly acked = new Set<string>();
   private readonly listeners: ((provider: Address) => void)[] = [];
+  private readonly raised: ((alarm: FeedAlarm) => void)[] = [];
 
   constructor(url: string, options: FeedOptions) {
     this.url = url.replace(/\/$/, "");
@@ -94,6 +97,10 @@ export class AlarmFeed implements AlarmView {
 
   onInvalidate(listener: (provider: Address) => void) {
     this.listeners.push(listener);
+  }
+
+  onRaised(listener: (alarm: FeedAlarm) => void) {
+    this.raised.push(listener);
   }
 
   async refresh() {
@@ -130,6 +137,7 @@ export class AlarmFeed implements AlarmView {
         if (provider) for (const listener of this.listeners) listener(provider);
       } else {
         this.alarms.set((event as FeedAlarm).id, event as FeedAlarm);
+        if ((event as FeedAlarm).blocking) for (const listener of this.raised) listener(event as FeedAlarm);
       }
     }
     this.seq = body.next;

@@ -5,9 +5,9 @@
 //   3. accounts (ENSIP-28): the provider is listed with a valid consent, and so is every other
 //      listed account;
 //   4. tree integrity: the watcher covers the provider, and no open alarm is on its records or its
-//      registries (the coverage part is checked first, before any chain read);
-//   5. validity: the answer that routed to it is still within `validUntil`.
-// A provider that fails any check is refused.
+//      registries (the coverage part is checked first, before any chain read).
+// Before them all, validity: the answer that routed to it is still within `validUntil`, by the chain's
+// time. A provider that fails any check is refused.
 import { type AccountChain, type Verdict, decodeProof, verifyAll } from "@ether8/ensip28";
 import { rpcAccountChain } from "@ether8/ensip28/chain";
 import {
@@ -133,7 +133,13 @@ export async function verifyProvider(
   ctx: VerifyContext,
   answer: { validUntil: bigint },
   provider: Address,
+  /** Chain time, if the caller read it already: a route reads it once for all its providers. */
+  at?: bigint | Promise<bigint>,
 ): Promise<Verification> {
+  // first, as the cheapest check and the one that makes the rest pointless: the chain's own time
+  // against the answer's validity
+  const now = await (at ?? ctx.now());
+  if (now >= answer.validUntil) return reject(provider, "valid_until", "the answer has expired; resolve again");
   const label = await ctx.directory.labelOf(provider);
   if (!label) return reject(provider, "name", "no provider name is known for this address");
   // a provider the watcher does not watch has no integrity guarantee: fail closed
@@ -200,7 +206,6 @@ export async function verifyProvider(
     encodeFunctionData({ abi: recordAbi, functionName: "data", args: [node, `${listKey}[${a.toLowerCase()}]`] }),
   );
   const proofs = (await readMulticall(ctx.client, ctx.universalResolver, name, proofCalls)) ?? [];
-  const now = await ctx.now();
   const records = accounts.map((account, i) => {
     let record: Hex = "0x";
     try {
@@ -228,8 +233,6 @@ export async function verifyProvider(
     open.find((a) => a.role === "provider-registry" || a.role === "root-registry");
   if (alarm) return reject(provider, "tree_integrity", `open alarm ${alarm.id}: ${alarm.reason}`);
 
-  // 5. validity
-  if (now >= answer.validUntil) return reject(provider, "valid_until", "the answer has expired; resolve again");
 
   return { ok: true, provider, name, endpoint, agentId, accounts };
 }
@@ -286,7 +289,11 @@ export function chainDirectory(
 
   return {
     async labelOf(provider) {
-      labels ??= loadLabels();
+      // one load shared by every caller; one that failed is not kept, so the next call tries again
+      labels ??= loadLabels().catch((error) => {
+        labels = undefined;
+        throw error;
+      });
       return (await labels).get(provider.toLowerCase()) ?? null;
     },
     async agentIdOf(provider) {

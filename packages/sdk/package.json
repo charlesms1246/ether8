@@ -7,11 +7,12 @@
     "./buy": "./src/buy.ts",
     "./verify": "./src/verify.ts",
     "./route": "./src/route.ts",
-    "./alarms": "./src/alarms.ts"
+    "./alarms": "./src/alarms.ts",
+    "./cache": "./src/cache.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 \"test/*.test.ts\"",
     "buy": "node src/cli.ts buy",
     "release": "node src/cli.ts release"
   },
