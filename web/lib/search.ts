@@ -10,7 +10,6 @@ import {
   type Hex,
   BaseError,
   ContractFunctionRevertedError,
-  ccipRequest,
   concat,
   decodeAbiParameters,
   decodeErrorResult,
@@ -19,6 +18,7 @@ import {
   encodeFunctionData,
   fromHex,
   getAddress,
+  isHex,
 } from "viem";
 import { resolverAbi, searchResolverAbi, universalResolverAbi } from "./abi";
 import { CHAIN, client, describe } from "./chain";
@@ -26,6 +26,7 @@ import { config } from "./config";
 import { type RecordSpec, type Records, decodeRecords, decodeWeights, dnsEncode, recordCalls } from "./records";
 
 const GATEWAY_TIMEOUT_MS = 8_000;
+const GATEWAY_MAX_BYTES = 1_000_000;
 
 export const DETAIL_SPEC: RecordSpec = {
   text: [
@@ -116,18 +117,88 @@ let gatewayActive = 0;
 const gatewayWaiting: (() => void)[] = [];
 
 async function withGatewaySlot<T>(run: () => Promise<T>): Promise<T> {
+  // A released slot is handed straight to the next waiter, so the count never passes the limit.
   if (gatewayActive >= GATEWAY_CONCURRENCY) await new Promise<void>((ready) => gatewayWaiting.push(ready));
-  gatewayActive++;
+  else gatewayActive++;
   try {
     return await run();
   } finally {
-    gatewayActive--;
-    gatewayWaiting.shift()?.();
+    const next = gatewayWaiting.shift();
+    if (next) next();
+    else gatewayActive--;
   }
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([work, new Promise<never>((_, fail) => setTimeout(() => fail(new Error("timed out")), ms))]);
+/** Runs `work` with a signal that aborts it after `ms`; the timer is cleared either way. */
+async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new Error("timed out")), ms);
+  try {
+    return await work(abort.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The response body as text, refused once it passes `GATEWAY_MAX_BYTES`. */
+async function cappedText(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > GATEWAY_MAX_BYTES) {
+      await reader.cancel();
+      throw new Error(`gateway answer over ${GATEWAY_MAX_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/**
+ * EIP-3668 gateway request, restricted to the https URLs the resolver lists on chain: a URL taken
+ * from the revert that the resolver does not list is never fetched. No redirects, a capped body.
+ */
+async function gatewayRequest(
+  lookup: { sender: Address; urls: string[]; callData: Hex },
+  allowed: string[] | null,
+  signal: AbortSignal,
+): Promise<Hex> {
+  const urls = lookup.urls.filter((u) => u.startsWith("https://") && allowed?.includes(u));
+  if (urls.length === 0) throw new Error("none of the gateway URLs in the lookup is an https URL the resolver lists on chain");
+  let last: unknown = null;
+  for (const url of urls) {
+    try {
+      const sender = lookup.sender.toLowerCase();
+      const post = !url.includes("{data}");
+      const res = await fetch(url.replace("{sender}", sender).replace("{data}", lookup.callData), {
+        method: post ? "POST" : "GET",
+        body: post ? JSON.stringify({ data: lookup.callData, sender }) : undefined,
+        headers: post ? { "Content-Type": "application/json" } : undefined,
+        redirect: "error",
+        signal,
+      });
+      const text = await cappedText(res);
+      if (!res.ok) throw new Error(`gateway ${new URL(url).host} answered HTTP ${res.status}`);
+      const result: unknown = res.headers.get("Content-Type")?.startsWith("application/json") ? JSON.parse(text).data : text;
+      if (typeof result !== "string" || !isHex(result)) throw new Error(`gateway ${new URL(url).host} answered no hex data`);
+      return result;
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      last = error;
+    }
+  }
+  throw last;
 }
 
 function offchainLookup(error: unknown) {
@@ -202,8 +273,9 @@ export async function search(query: string, name: string): Promise<Search> {
       } else {
         path = "gateway";
         try {
+          const allowed = await resolverGateways(resolver);
           const raw = await withGatewaySlot(() =>
-            withTimeout(ccipRequest({ data: lookup.callData, sender: lookup.sender, urls: lookup.urls }), GATEWAY_TIMEOUT_MS),
+            withTimeout((signal) => gatewayRequest(lookup, allowed, signal), GATEWAY_TIMEOUT_MS),
           );
           let answer: GatewayAnswer | null = null;
           try {
