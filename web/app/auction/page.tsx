@@ -162,7 +162,7 @@ async function Body({ searchParams }: Pick<PageProps<"/auction">, "searchParams"
           <Tabs
             label="Account and history"
             tabs={[
-              { id: "mine", title: "My bids", panel: <MyBids intent={intent} bids={t.bids} providers={panelProviders} fmt={fmt} /> },
+              { id: "mine", title: "My bids", panel: <MyBids intent={intent} saleEpoch={sale?.epoch.toString()} bids={t.bids} providers={panelProviders} fmt={fmt} /> },
               { id: "history", title: "Sale history", panel: <History t={t} price={price} fmt={fmt} /> },
               { id: "awards", title: "Awards", panel: <Awards t={t} intent={intent} /> },
               { id: "rules", title: "Rules", panel: <Rules t={t} fmt={fmt} /> },

@@ -1,29 +1,48 @@
 "use client";
 
 // The bid panel and the visitor's own bids. Readable signed out; bidding needs a wallet on Sepolia.
-// The checks shown are the ones this page can make from what it read on chain; the hook's full
-// check and the calldata come from the connector (lib/connector.ts), and the wallet signs.
-import { useState } from "react";
+// The eligibility list comes from the connector's check_eligibility (lib/connector.ts, this site's
+// /mcp) once a wallet is signed in: the hook's own checks, probation and score floor included. Until
+// then, or when the connector turns the check down, it shows what this page read on chain. The bid,
+// exit and claim calldata come from the connector too; the wallet signs and sends each step.
+import { useEffect, useState } from "react";
 import { type Address, formatUnits, isAddressEqual, parseUnits } from "viem";
-import { type Check, ConnectorMissing, type Step, checkEligibility, prepareBid, prepareExitAndClaim } from "@/lib/connector";
+import { ConnectorRefused, type Eligibility, checkEligibility, prepareBid, prepareExitAndClaim } from "@/lib/connector";
 import { priceToQ96, q96ToPrice, snapToTick } from "@/lib/price";
 import type { TerminalBid } from "@/lib/terminal";
 import { useWallet } from "../wallet";
+import { StepProgress, errorText, useSteps } from "./steps";
 
 export type PanelProvider = { address: Address; label: string | null; status: string; intents: string[]; verified: Address[] };
 type Fmt = { unitDecimals: number; currencyDecimals: number; symbol: string };
 type Rules = { scoreEpoch: bigint; probationEpochs: bigint; cap: bigint; minBid: bigint };
+type Row = { label: string; ok: boolean | null; why: string };
 
-const failure = (error: unknown) =>
-  error instanceof ConnectorMissing
-    ? "The connector is not mounted in this site yet, so nothing can be prepared here. Agents can bid through the connector's prepare_bid."
-    : ((error as { shortMessage?: string; message?: string })?.shortMessage ?? (error as Error)?.message ?? "failed").split("\n")[0];
+/** The connector's check names (packages/connector/src/sale.ts), as the list shows them. */
+const CHECK_LABELS: Record<string, string> = {
+  auction_registered: "Auction registered with the hook",
+  min_bid: "At least the minimum bid",
+  live_provider: "Holds a live provider name",
+  probation: "Past probation",
+  score_floor: "Met the score floor",
+  account_listed: "Wallet listed under ENSIP-28",
+  consent: "ENSIP-28 consent verifies",
+  provider_cap: "Within the provider cap",
+  cluster_cap: "Within the cluster cap",
+  routable: "Routed featured orders",
+  hook_dry_run: "The hook admits the bid (dry run)",
+};
+
+type HookCheck = { state: "idle" } | { state: "loading" } | { state: "ok"; e: Eligibility } | { state: "refused"; code: string; reason: string } | { state: "error"; text: string };
 
 /** The provider a wallet bids for: the provider itself, or one that lists it as a verified account. */
 function providerOf(account: Address | null, providers: PanelProvider[] | null) {
   if (!account || !providers) return null;
   return providers.find((p) => isAddressEqual(p.address, account) || p.verified.some((a) => isAddressEqual(a, account))) ?? null;
 }
+
+/** What the connector's prepare_bid takes as a price (bid.ts bidSchema). */
+const PRICE = /^\d{1,12}(\.\d{1,9})?$/;
 
 export function BidPanel({
   intent,
@@ -44,12 +63,12 @@ export function BidPanel({
   rules: Rules | null;
   providers: PanelProvider[] | null;
 }) {
-  const { account, onSepolia, client, switchToSepolia } = useWallet();
+  const { account, onSepolia, switchToSepolia } = useWallet();
   const [amount, setAmount] = useState(rules ? formatUnits(rules.minBid, fmt.currencyDecimals) : "");
   const [maxPrice, setMaxPrice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "bad" | "good"; text: string } | null>(null);
-  const [full, setFull] = useState<Check[] | string | null>(null);
+  const [hook, setHook] = useState<HookCheck>({ state: "idle" });
+  const [again, setAgain] = useState(0);
+  const { run, busy, start } = useSteps();
 
   let amountUnits: bigint | null = null;
   try {
@@ -60,11 +79,42 @@ export function BidPanel({
   const wanted = maxPrice.trim() ? priceToQ96(maxPrice, fmt.unitDecimals, fmt.currencyDecimals) : null;
   const snapped = wanted !== null && tickSpacing !== null ? snapToTick(wanted, tickSpacing) : null;
   const provider = providerOf(account, providers);
+  // A wallet that is no known provider is checked as its own provider: the connector says why it fails.
+  const owner = provider?.address ?? account;
+  const amountKey = amountUnits?.toString() ?? "";
 
-  // What this page can check from its own reads; `null` is "not known here".
-  const checks: { label: string; ok: boolean | null; why: string }[] = [
+  // The hook's checks from the connector, for this wallet and amount; asked again as the amount settles.
+  useEffect(() => {
+    if (!account || !owner) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      setHook({ state: "loading" });
+      try {
+        const e = await checkEligibility({ intent, provider: owner, bidder: account, amount: amountKey || undefined });
+        if (live) setHook({ state: "ok", e });
+      } catch (error) {
+        if (!live) return;
+        setHook(error instanceof ConnectorRefused ? { state: "refused", code: error.code, reason: error.reason } : { state: "error", text: errorText(error) });
+      }
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [account, owner, intent, amountKey, again]);
+
+  const priceRow: Row = {
+    label: "Max price above the clearing price",
+    ok: snapped !== null && clearingQ96 !== null ? snapped > clearingQ96 && (floorQ96 === null || snapped >= floorQ96) : null,
+    why: clearingQ96 !== null ? `clearing is ${q96ToPrice(clearingQ96, fmt.unitDecimals, fmt.currencyDecimals)}` : "",
+  };
+  const base: Row[] = [
     { label: "Signed in on Sepolia", ok: !!account && onSepolia, why: !account ? "sign in with a browser wallet" : onSepolia ? "" : "switch the wallet to Sepolia" },
     { label: "Sale taking bids", ok: open, why: open ? "" : "no auction for this intent is open now" },
+  ];
+  const fromHook = hook.state === "ok";
+  // What this page can check from its own reads; `null` is "not known here".
+  const local: Row[] = [
     {
       label: `A listed provider of ${intent}`,
       ok: account ? !!provider && provider.status === "claimed" && provider.intents.includes(intent) : null,
@@ -85,47 +135,29 @@ export function BidPanel({
       ok: rules && amountUnits !== null ? amountUnits <= rules.cap : null,
       why: "this bid alone; the hook also counts what the provider and its cluster committed before",
     },
-    {
-      label: "Max price above the clearing price",
-      ok: snapped !== null && clearingQ96 !== null ? snapped > clearingQ96 && (floorQ96 === null || snapped >= floorQ96) : null,
-      why: clearingQ96 !== null ? `clearing is ${q96ToPrice(clearingQ96, fmt.unitDecimals, fmt.currencyDecimals)}` : "",
-    },
-    { label: "Probation and score floor", ok: null, why: "checked by the hook through the connector" },
   ];
+  const notChecked =
+    hook.state === "loading"
+      ? "checking with the connector…"
+      : hook.state === "refused"
+        ? `not checked: ${hook.reason}`
+        : hook.state === "error"
+          ? `not checked: ${hook.text}`
+          : "sign in to check with the connector";
+  const checks: Row[] = fromHook
+    ? [...base, ...hook.e.checks.map((c) => ({ label: CHECK_LABELS[c.check] ?? c.check, ok: c.ok, why: c.reason })), priceRow]
+    : [...base, ...local, priceRow, { label: "Past probation", ok: null, why: notChecked }, { label: "Met the score floor", ok: null, why: notChecked }];
 
   const signIn = () => (document.querySelector(".signin > button") as HTMLButtonElement | null)?.click();
 
-  async function send(steps: Step[]) {
-    const hashes: string[] = [];
-    for (const step of steps) hashes.push(await client!.sendTransaction({ account: account!, chain: client!.chain, to: step.to, data: step.data, value: step.value }));
-    return hashes;
+  function place() {
+    if (!account || !owner || amountUnits === null) return;
+    const units = amountUnits.toString();
+    void start("the bid", async () => ({ steps: (await prepareBid({ intent, bidder: account, owner, amount: units, maxPrice })).steps, note: null }));
   }
 
-  async function place() {
-    if (!account || !provider || amountUnits === null) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      const steps = await prepareBid({ intent, bidder: account, owner: provider.address, amount: amountUnits.toString(), maxPrice });
-      const hashes = await send(steps);
-      setMessage({ tone: "good", text: `Sent ${hashes.length} transaction${hashes.length === 1 ? "" : "s"}: ${hashes.join(", ")}` });
-    } catch (error) {
-      setMessage({ tone: "bad", text: `Could not place the bid. ${failure(error)}` });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runFull() {
-    if (!account || !provider) return;
-    try {
-      setFull(await checkEligibility({ intent, provider: provider.address, bidder: account, amount: amountUnits?.toString() }));
-    } catch (error) {
-      setFull(failure(error));
-    }
-  }
-
-  const ready = !!account && onSepolia && open && !!provider && amountUnits !== null && snapped !== null;
+  // The connector decides: a bid it would not prepare comes back refused, with its reasons.
+  const ready = !!account && onSepolia && amountUnits !== null && amountUnits > 0n && PRICE.test(maxPrice.trim());
   return (
     <section className="bid-panel" aria-labelledby="bid-title">
       <h2 id="bid-title">Bid for featured.{intent}</h2>
@@ -137,12 +169,34 @@ export function BidPanel({
         <label htmlFor="bid-price">Max price ({fmt.symbol} per unit)</label>
         <input id="bid-price" inputMode="decimal" autoComplete="off" value={maxPrice} placeholder={clearingQ96 !== null ? `above ${q96ToPrice(clearingQ96, fmt.unitDecimals, fmt.currencyDecimals)}` : ""} onChange={(e) => setMaxPrice(e.target.value)} aria-describedby="bid-snap" />
         <p id="bid-snap" className="hint">
-          {snapped !== null ? `Snapped to the tick: ${q96ToPrice(snapped, fmt.unitDecimals, fmt.currencyDecimals)}` : maxPrice.trim() ? "Not a price" : "Rounded down to the auction's tick."}
+          {snapped !== null ? `Snapped to the tick: ${q96ToPrice(snapped, fmt.unitDecimals, fmt.currencyDecimals)}` : maxPrice.trim() ? (PRICE.test(maxPrice.trim()) ? "The connector snaps it to the auction's tick." : "Not a price") : "Rounded down to the auction's tick."}
         </p>
       </div>
 
       <h3 className="checks-title">Eligibility</h3>
-      <ul className="checks">
+      <p className="hint checks-source" aria-live="polite">
+        {fromHook ? (
+          <>
+            From the connector&rsquo;s check_eligibility for sale {hook.e.saleEpoch}: {hook.e.eligible ? "the hook would admit this bid" : "the hook would turn this bid away"}.{" "}
+          </>
+        ) : hook.state === "refused" ? (
+          <>
+            The connector did not run the hook&rsquo;s checks: {hook.reason} <span className="mono">({hook.code})</span>. Shown below is what this page read.{" "}
+          </>
+        ) : hook.state === "error" ? (
+          <>The connector could not be asked: {hook.text}. Shown below is what this page read. </>
+        ) : hook.state === "loading" ? (
+          <>Asking the connector&rsquo;s check_eligibility… </>
+        ) : (
+          <>What this page read on chain; signed in, the connector runs the hook&rsquo;s own checks. </>
+        )}
+        {account && hook.state !== "loading" ? (
+          <button type="button" className="link-button" onClick={() => setAgain((n) => n + 1)}>
+            Check again
+          </button>
+        ) : null}
+      </p>
+      <ul className="checks" data-source={fromHook ? "connector" : "page"}>
         {checks.map((c) => (
           <li key={c.label} className={c.ok === null ? "check-unknown" : c.ok ? "check-ok" : "check-bad"}>
             <span className="check-mark" aria-hidden="true">
@@ -150,21 +204,12 @@ export function BidPanel({
             </span>
             <span>
               {c.label}
-              <span className="sr-only">: {c.ok === null ? "not known here" : c.ok ? "met" : "not met"}</span>
+              <span className="sr-only">: {c.ok === null ? "not known" : c.ok ? "met" : "not met"}</span>
               {c.why ? <span className="check-why">{c.why}</span> : null}
             </span>
           </li>
         ))}
       </ul>
-      {account && provider ? (
-        <p className="hint">
-          <button type="button" className="link-button" onClick={runFull}>
-            Run the hook&rsquo;s full check
-          </button>
-          {typeof full === "string" ? <span className="check-why"> {full}</span> : null}
-          {Array.isArray(full) ? <span className="check-why"> {full.filter((c) => !c.ok).length === 0 ? "every check passed" : full.filter((c) => !c.ok).map((c) => c.reason).join("; ")}</span> : null}
-        </p>
-      ) : null}
 
       {!account ? (
         <button type="button" className="button full" onClick={signIn}>
@@ -176,29 +221,33 @@ export function BidPanel({
         </button>
       ) : (
         <button type="button" className="button full" onClick={place} disabled={!ready || busy} aria-disabled={!ready || busy}>
-          {busy ? "Preparing…" : "Place bid"}
+          {busy ? (run.phase === "preparing" ? "Preparing…" : "Sending…") : "Place bid"}
         </button>
       )}
-      <div aria-live="polite">{message ? <p className={message.tone === "bad" ? "bid-error" : "bid-ok"}>{message.text}</p> : null}</div>
-      <p className="hint">Your wallet signs and sends each step. Ether8 never holds a key or moves funds.</p>
+      <StepProgress run={run} done="The bid is placed." />
+      <p className="hint">Your wallet signs and sends each step, in order. Ether8 never holds a key or moves funds.</p>
     </section>
   );
 }
 
-export function MyBids({ intent, bids, providers, fmt }: { intent: string; bids: TerminalBid[] | null; providers: PanelProvider[] | null; fmt: Fmt }) {
-  const { account } = useWallet();
-  const [note, setNote] = useState<string | null>(null);
+export function MyBids({ intent, saleEpoch, bids, providers, fmt }: { intent: string; saleEpoch?: string; bids: TerminalBid[] | null; providers: PanelProvider[] | null; fmt: Fmt }) {
+  const { account, onSepolia } = useWallet();
+  const { run, busy, start } = useSteps();
+  const [acting, setActing] = useState<string | null>(null);
   if (!account) return <p className="muted pad">Sign in to see your bids. Everything else here is readable without it.</p>;
   if (!bids) return <p className="muted pad">The bids could not be read.</p>;
   const provider = providerOf(account, providers);
   const mine = bids.filter((b) => isAddressEqual(b.owner, account) || (provider && isAddressEqual(b.owner, provider.address)));
   if (!mine.length) return <p className="muted pad">No bid in this sale is owned by this wallet or its provider.</p>;
-  const act = async (bid: TerminalBid) => {
-    try {
-      await prepareExitAndClaim({ intent, owner: bid.owner, bidId: bid.id.toString() });
-    } catch (error) {
-      setNote(`Could not prepare an exit or claim. ${failure(error)}`);
-    }
+  // Anyone may send an exit or a claim; the units and refunds go to the bid's owner.
+  const act = (bid: TerminalBid) => {
+    const bidId = bid.id.toString();
+    setActing(bidId);
+    void start(`the exit or claim of bid #${bidId}`, async () => {
+      const p = await prepareExitAndClaim({ intent, bidId, saleEpoch });
+      // not ready: the auction is checkpointed to its end first, and the exit is prepared after
+      return { steps: p.steps, note: p.ready ? null : "The auction is now checkpointed to its end; press Exit or claim again for the exit itself." };
+    });
   };
   return (
     <>
@@ -228,7 +277,7 @@ export function MyBids({ intent, bids, providers, fmt }: { intent: string; bids:
               <td>{b.status}</td>
               <td>
                 {b.status !== "claimed" ? (
-                  <button type="button" className="link-button" onClick={() => act(b)}>
+                  <button type="button" className="link-button" onClick={() => act(b)} disabled={busy || !onSepolia} title={onSepolia ? undefined : "switch the wallet to Sepolia"}>
                     Exit or claim
                   </button>
                 ) : null}
@@ -237,7 +286,7 @@ export function MyBids({ intent, bids, providers, fmt }: { intent: string; bids:
           ))}
         </tbody>
       </table>
-      <div aria-live="polite">{note ? <p className="bid-error">{note}</p> : null}</div>
+      {acting ? <StepProgress run={run} done={`Every step for bid #${acting} is mined.`} /> : null}
     </>
   );
 }

@@ -1421,3 +1421,13 @@ table.dense td {
     max-width: 6.5rem;
   }
 }
+.checks-source {
+  margin-bottom: var(--s1);
+}
+.step-run .bid-error p {
+  margin: 0;
+}
+.step-run .bid-error ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
