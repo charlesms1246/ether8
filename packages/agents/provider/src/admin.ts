@@ -8,7 +8,18 @@
 // `setData` on the provider's own resolver for exactly two ENSIP-28 records, the list of its
 // accounts (which must keep K and every account already listed) and the consent record of one
 // listed account. Nothing else is reachable.
-import { type Address, type Hex, decodeAbiParameters, encodeFunctionData, erc20Abi, hexToBytes, parseAbi } from "viem";
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  decodeAbiParameters,
+  encodeFunctionData,
+  erc20Abi,
+  hexToBytes,
+  parseAbi,
+  toHex,
+} from "viem";
+import { namehash, packetToBytes } from "viem/ens";
 
 export const adminTypes = {
   Admin: [
@@ -42,6 +53,26 @@ export const adminMessage = (r: AdminRequest) => ({
   issuedAt: BigInt(r.issuedAt),
   expiry: BigInt(r.expiry),
 });
+
+/**
+ * What a provider's resolver holds under `key` for `name`, as ENSIP-10 reads it: the resolver has
+ * no getter of its own for a record, it answers `resolve(name, data(node, key))`, and the answer is
+ * the record wrapped twice in `bytes`. A key that was never set reads as empty.
+ */
+export async function readRecord(client: PublicClient, resolver: Address, name: string, key: string): Promise<Hex> {
+  const call = encodeFunctionData({
+    abi: parseAbi(["function data(bytes32 node, string key) view returns (bytes)"]),
+    functionName: "data",
+    args: [namehash(name), key],
+  });
+  const answer = await client.readContract({
+    address: resolver,
+    abi: parseAbi(["function resolve(bytes name, bytes data) view returns (bytes)"]),
+    functionName: "resolve",
+    args: [toHex(packetToBytes(name)), call],
+  });
+  return decodeAbiParameters([{ type: "bytes" }], answer)[0];
+}
 
 /** The longest life a request may be signed for, in seconds. */
 export const MAX_ADMIN_VALIDITY_SECONDS = 120;

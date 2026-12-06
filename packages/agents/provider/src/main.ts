@@ -1,11 +1,11 @@
 // Container entry point. Every setting comes from the environment.
 import { createPublicClient, encodeFunctionData, erc20Abi, http, parseAbi, toHex, verifyTypedData } from "viem";
-import { namehash, packetToBytes } from "viem/ens";
+import { packetToBytes } from "viem/ens";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { Agent, setGlobalDispatcher } from "undici";
 import { gasLimit, paddedGas } from "../../src/wallet.ts";
-import { type AdminRequest, admin, adminDomain, adminMessage, adminTypes } from "./admin.ts";
+import { type AdminRequest, admin, adminDomain, adminMessage, adminTypes, readRecord } from "./admin.ts";
 import { broadcaster, fundedBy, selfSettlement } from "./chain.ts";
 import { delivery } from "./deliver.ts";
 import { hookOrders, routeHookAbi } from "./hook.ts";
@@ -70,13 +70,7 @@ function operatorCalls(hook: `0x${string}`, operator: `0x${string}`) {
     chainId: sepolia.id,
     dnsName: toHex(packetToBytes(name)),
     resolver,
-    readData: async (key) =>
-      client.readContract({
-        address: await resolver(),
-        abi: parseAbi(["function data(bytes32 node, string key) view returns (bytes)"]),
-        functionName: "data",
-        args: [namehash(name), key],
-      }),
+    readData: async (key) => readRecord(client, await resolver(), name, key),
     // the operator is an account with a key: nothing is asked of any node
     verify: (message: AdminRequest, signature) =>
       verifyTypedData({
