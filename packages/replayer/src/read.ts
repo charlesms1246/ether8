@@ -13,6 +13,8 @@ export const events = parseAbi([
   "event Opened(bytes32 indexed orderId, Record record)",
   "event Routed(bytes32 indexed orderId, address indexed provider, uint256 price, uint32 ruleVersion, bytes32 selectionProof, uint16 inactiveMask)",
   "event Delivered(bytes32 indexed orderId, bytes32 responseHash)",
+  "event Released(bytes32 indexed orderId, address indexed provider, uint256 price)",
+  "event Burned(bytes32 indexed orderId, address indexed provider, uint256 price)",
   "event Refunded(bytes32 indexed orderId, address indexed provider, uint256 amount)",
   "event Penalised(bytes32 indexed orderId, address indexed provider, uint256 penalty)",
   "event Slashed(bytes32 indexed orderId, address indexed provider, address indexed reporter, uint256 bond)",
@@ -42,3 +44,6 @@ export async function readEvents(
   }
   return found;
 }
+
+/** A head every node behind a load-balanced RPC has reached: one node can lag another by a block or two. */
+export const settledHead = async (client: PublicClient): Promise<bigint> => (await client.getBlockNumber()) - 3n;
