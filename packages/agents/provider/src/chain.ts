@@ -27,11 +27,8 @@ const token = parseAbi([
   "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
 ]);
 
-export function selfSettlement(
-  client: PublicClient,
-  chain: Chain,
-  account: LocalAccount,
-): Settlement {
+/** Transactions from the provider's account: one queue of nonces, signed here, sent in one call. */
+export function broadcaster(client: PublicClient, chain: Chain, account: LocalAccount) {
   // nothing else sends from a provider's account
   const queue = createNonceQueue(() => client.getTransactionCount({ address: account.address, blockTag: "pending" }), {
     remember: true,
@@ -49,6 +46,42 @@ export function selfSettlement(
     value.catch(() => (fees = undefined));
     return value;
   }
+
+  return {
+    /** Ask for fees ahead of a send that is coming. */
+    prepare() {
+      currentFees().catch(() => {});
+    },
+    /** Resolves with the hash once broadcast. */
+    async send(to: Address, data: Hex, gas: bigint): Promise<Hex> {
+      const fee = await currentFees();
+      return queue.send(async (nonce) =>
+        client.sendRawTransaction({
+          serializedTransaction: await account.signTransaction({
+            type: "eip1559",
+            chainId: chain.id,
+            to,
+            data,
+            nonce,
+            gas,
+            ...fee,
+          }),
+        }),
+      );
+    },
+    /** A transaction was given up as dropped. */
+    lost: () => queue.reset(),
+  };
+}
+
+export type Broadcaster = ReturnType<typeof broadcaster>;
+
+export function selfSettlement(
+  client: PublicClient,
+  chain: Chain,
+  account: LocalAccount,
+  transactions: Broadcaster = broadcaster(client, chain, account),
+): Settlement {
   // The library only verifies here, so it is given nothing that can send.
   const unsupported = () => Promise.reject(new Error("unsupported"));
   const reader = toFacilitatorEvmSigner({
@@ -65,7 +98,7 @@ export function selfSettlement(
   return {
     verify(payload, requirements) {
       // asked alongside, so that a submit need not wait for them
-      currentFees().catch(() => {});
+      transactions.prepare();
       return verifier.verify(payload, requirements);
     },
 
@@ -81,20 +114,7 @@ export function selfSettlement(
         args: [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, 27 + yParity, r, s],
       });
       // `verify` has just simulated this transfer
-      const fee = await currentFees();
-      return queue.send(async (nonce) =>
-        client.sendRawTransaction({
-          serializedTransaction: await account.signTransaction({
-            type: "eip1559",
-            chainId: chain.id,
-            to: requirements.asset as Address,
-            data,
-            nonce,
-            gas: TRANSFER_GAS,
-            ...fee,
-          }),
-        }),
-      );
+      return transactions.send(requirements.asset as Address, data, TRANSFER_GAS);
     },
 
     // one look, never a wait: nothing here may run on after a reply
@@ -107,7 +127,7 @@ export function selfSettlement(
       }
     },
 
-    lost: () => queue.reset(),
+    lost: transactions.lost,
   };
 }
 

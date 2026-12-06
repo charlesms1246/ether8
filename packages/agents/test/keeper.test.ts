@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ContractFunctionExecutionError, ContractFunctionRevertedError, encodeErrorResult, parseAbi } from "viem";
 import { type KeeperChain, type Tick, revertName, run, tick } from "../src/keeper.ts";
-import { MAX_TX_GAS, gasLimit } from "../src/wallet.ts";
+import { gasLimit } from "../src/wallet.ts";
 
 const abi = parseAbi([
   "function close(uint64 epoch)",
@@ -12,10 +12,13 @@ const abi = parseAbi([
   "error AlreadyPublished()",
   "error ScoresNotReady()",
   "error NotReserved(bytes name)",
+  "error AlreadySynced()",
+  "error NotPublished()",
+  "error UnknownIntent()",
 ]);
 
 /** The error viem raises when a call reverts with a custom error. */
-function revert(errorName: "NotNext" | "TooEarly" | "AlreadyPublished" | "ScoresNotReady" | "NotReserved") {
+function revert(errorName: "NotNext" | "TooEarly" | "AlreadyPublished" | "ScoresNotReady" | "NotReserved" | "AlreadySynced" | "NotPublished" | "UnknownIntent") {
   const args = errorName === "NotNext" ? [1n] : errorName === "NotReserved" ? ["0x00"] : [];
   const data = encodeErrorResult({ abi, errorName, args } as never);
   const cause = new ContractFunctionRevertedError({ abi, data, functionName: "close" });
@@ -49,11 +52,12 @@ function world(overrides: Partial<KeeperChain> = {}) {
   return { chain, state };
 }
 
-test("gas is the estimate plus half, never above the transaction limit", () => {
-  assert.equal(MAX_TX_GAS, 16_777_216n);
-  assert.equal(gasLimit(100_000n), 150_000n);
-  assert.equal(gasLimit(11_184_810n), 16_777_215n);
-  assert.equal(gasLimit(12_000_000n), MAX_TX_GAS);
+test("gas is the estimate plus half, never above what a block holds", () => {
+  const block = 200_000_000n;
+  assert.equal(gasLimit(100_000n, block), 150_000n);
+  // past the old per-transaction figure of 2^24, which Sepolia does not enforce
+  assert.equal(gasLimit(29_100_000n, block), 43_650_000n);
+  assert.equal(gasLimit(150_000_000n, block), block);
 });
 
 test("reads the contract error behind a failed call", () => {
@@ -70,7 +74,7 @@ test("catches up oldest first, then publishes every intent once", async () => {
   assert.deepEqual(first.published, ["a", "b"]);
   assert.deepEqual(state.log, ["close 7", "close 8", "close 9", "publish a", "publish b"]);
   // repeating does nothing
-  assert.deepEqual(await tick(chain, ["a", "b"]), { closed: [], published: [], failed: [], done: 10n });
+  assert.deepEqual(await tick(chain, ["a", "b"]), { closed: [], published: [], synced: [], failed: [], done: 10n });
 });
 
 test("an epoch is closed at its reveal deadline, and publishing waits for it", async () => {
@@ -87,7 +91,7 @@ test("an epoch is closed at its reveal deadline, and publishing waits for it", a
   late.chain.close = async () => {
     throw revert("TooEarly");
   };
-  assert.deepEqual(await tick(late.chain, ["a"]), { closed: [], published: [], failed: [] });
+  assert.deepEqual(await tick(late.chain, ["a"]), { closed: [], published: [], synced: [], failed: [] });
 });
 
 test("someone else closing first is not a failure", async () => {
@@ -194,4 +198,51 @@ test("scores that are not ready leave the epoch undone", async () => {
   };
   const result = await tick(chain, ["a"]);
   assert.deepEqual([result.failed, result.done], [[], undefined]);
+});
+
+/** A hook that takes one snapshot per intent and epoch, of what the ranker published. */
+function hooked() {
+  const { chain, state } = world();
+  const synced = new Map<string, bigint>();
+  chain.sync = async (intent) => {
+    const current = BigInt(Math.floor(state.time / 300));
+    if (state.published.get(intent) !== current) throw revert("NotPublished");
+    if (synced.get(intent) === current) throw revert("AlreadySynced");
+    synced.set(intent, current);
+    state.log.push(`sync ${intent}`);
+  };
+  return { chain, state, synced };
+}
+
+test("each intent is synced into the hook after it is published, once", async () => {
+  const { chain, state } = hooked();
+  state.closed = 9n;
+  const first = await tick(chain, ["a", "b"]);
+  assert.deepEqual([first.published, first.synced, first.done], [["a", "b"], ["a", "b"], 10n]);
+  assert.deepEqual(state.log, ["publish a", "sync a", "publish b", "sync b"]);
+  const again = await tick(chain, ["a", "b"]);
+  assert.deepEqual([again.published, again.synced, again.failed, again.done], [[], [], [], 10n]);
+});
+
+test("a ranking someone else published is still synced", async () => {
+  const { chain, state } = hooked();
+  state.closed = 9n;
+  state.published.set("a", 10n);
+  chain.publishedEpoch = async () => 9n; // a node that has not seen it yet
+  const result = await tick(chain, ["a"]);
+  assert.deepEqual([result.published, result.synced, result.done], [[], ["a"], 10n]);
+});
+
+test("a sync the node cannot make yet is retried, one that cannot work is a failure", async () => {
+  const early = hooked();
+  early.state.closed = 9n;
+  early.chain.sync = async () => {
+    throw revert("NotPublished");
+  };
+  const waiting = await tick(early.chain, ["a"]);
+  assert.deepEqual([waiting.failed, waiting.done], [[], undefined]);
+  early.chain.sync = async () => {
+    throw revert("UnknownIntent");
+  };
+  assert.deepEqual((await tick(early.chain, ["a"])).failed, [{ intent: "a", error: "UnknownIntent" }]);
 });

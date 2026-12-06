@@ -1,6 +1,7 @@
 // The buyer's command line.
 //
 //   node src/cli.ts buy --intent swap-eth-usd --request '{"amount":"1"}' --max-eth 0.001 [--hook 0x…]
+//   node src/cli.ts deliver-fetch --order 0x… --record '<json from buy>' --endpoint <agent-endpoint[mcp]>
 //   node src/cli.ts release --order 0x… --record '<json from buy>' --response 0x… --provider-sig 0x…
 //   node src/cli.ts dispute --order 0x… --record '<json from buy>'
 //   node src/cli.ts refund --order 0x… --record '<json from buy>'
@@ -16,7 +17,7 @@ import { type Address, BaseError, type Hex, type PublicClient, createPublicClien
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { AlarmFeed } from "./alarms.ts";
-import { type Record, buy, dispute, refund, release } from "./buy.ts";
+import { type Record, buy, dispute, fetchDelivery, refund, release } from "./buy.ts";
 import { CircuitBreaker, route } from "./route.ts";
 import { buyerContext, chainDirectory } from "./verify.ts";
 
@@ -35,6 +36,7 @@ const { positionals, values } = parseArgs({
     "provider-sig": { type: "string" },
     alarms: { type: "string" },
     "request-id": { type: "string" },
+    endpoint: { type: "string" },
   },
 });
 
@@ -76,6 +78,18 @@ async function main() {
       maxEth: parseEther(required(values["max-eth"], "--max-eth")),
     });
     console.log(json({ orderId: bought.orderId, provider: bought.provider, txHash: bought.txHash, record: bought.record }));
+  } else if (command === "deliver-fetch") {
+    // reads nothing but the provider's answer: no key and no node
+    const raw = JSON.parse(required(values.record, "--record"));
+    const record: Record = { ...raw, price: BigInt(raw.price), fee: BigInt(raw.fee) };
+    const fetched = await fetchDelivery({
+      endpoint: required(values.endpoint, "--endpoint"),
+      chain: sepolia,
+      hook: required(values.hook ?? process.env.ROUTE_HOOK, "--hook or ROUTE_HOOK") as Address,
+      orderId: required(values.order, "--order") as Hex,
+      record,
+    });
+    console.log(json(fetched));
   } else if (command === "release") {
     const txHash = await release({
       ...order(),

@@ -45,6 +45,9 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
         await new Promise((done) => setTimeout(done, 200));
       }
     }
+    // A receipt asked for just before its block is mined is only asked for again at a later block,
+    // which a node mining on demand never produces by itself.
+    const heartbeat = setInterval(() => void anvil.mine({ blocks: 1 }).catch(() => {}), 1000);
     // the deployer holds test USDC: move some to a fresh buyer
     const holder = env("ROOT_NAME_OWNER");
     await anvil.impersonateAccount({ address: holder });
@@ -89,6 +92,7 @@ describe("provider on a Sepolia fork", { skip: !process.env.SEPOLIA_RPC_URL }, (
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agents/alpha/mcp`;
+    clearInterval(heartbeat);
     // from here on blocks come as slowly as on Sepolia
     await anvil.setAutomine(false);
     await anvil.setIntervalMining({ interval: 12 });

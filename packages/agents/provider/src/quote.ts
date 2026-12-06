@@ -28,9 +28,17 @@ export type Quote = {
 
 const multicallAbi = parseAbi(["function getBlockNumber() view returns (uint256)"]);
 
+/** Every tier was asked and none could answer. */
+export class NoQuote extends Error {
+  constructor() {
+    super("no pool can quote this amount");
+  }
+}
+
 export function quoter(client: PublicClient, quoterAddress: Address, usdc: Address) {
   const multicall = client.chain!.contracts!.multicall3!.address;
-  return async function quote(amountIn: bigint): Promise<Quote> {
+    /** As of `blockNumber`, or the latest block. */
+  return async function quote(amountIn: bigint, blockNumber?: bigint): Promise<Quote> {
     const contracts: ContractFunctionParameters[] = [
       { address: multicall, abi: multicallAbi, functionName: "getBlockNumber" },
       ...TIERS.map(([fee, tickSpacing]) => ({
@@ -48,14 +56,14 @@ export function quoter(client: PublicClient, quoterAddress: Address, usdc: Addre
       })),
     ];
     // One round trip for the block and every tier. A batch size of 0 turns splitting off.
-    const [block, ...results] = await client.multicall({ contracts, batchSize: 0 });
+    const [block, ...results] = await client.multicall({ contracts, batchSize: 0, blockNumber });
     if (block.status !== "success") throw new Error("no block number");
     // A tier with no pool reverts; none answering means there is no quote.
     const quotes = TIERS.flatMap(([fee], i) => {
       const result = results[i];
       return result.status === "success" ? [{ fee, amountOut: (result.result as readonly bigint[])[0] }] : [];
     });
-    if (quotes.length === 0) throw new Error("no pool can quote this amount");
+    if (quotes.length === 0) throw new NoQuote();
     const best = quotes.reduce((a, b) => (b.amountOut > a.amountOut ? b : a));
     return {
       tokenIn: "ETH",

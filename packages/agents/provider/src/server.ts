@@ -4,10 +4,12 @@
 // runs after a reply, so the service can be billed by the request: what became of a transfer is
 // looked up when a later paid request arrives.
 // What it remembers is in memory, so one instance must serve every request: deploy with at most one.
+// POST /agents/<label>/orders/<orderId> serves an order paid through RouteHook (`deliver.ts`).
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { type IncomingMessage, type Server, createServer } from "node:http";
 import { type Address, type Hex, type LocalAccount, getAddress, isAddress, keccak256, toHex } from "viem";
+import type { Delivery } from "./deliver.ts";
 import { failure, route, toolResult } from "./mcp.ts";
 import type { Quote } from "./quote.ts";
 import { RECEIPT_HEADER, signReceipt } from "./receipt.ts";
@@ -36,6 +38,8 @@ export type Options = {
   replayMs: number;
   /** How long a transfer may go without a receipt before it is given up as dropped. */
   dropMs: number;
+  /** Serves an order routed to this provider; absent while there is no hook. */
+  deliver?: (orderId: Hex) => Promise<Delivery>;
   /** Demo of cloaking: payers `isProbe` does not recognise are kept waiting. */
   cloak?: { isProbe(payer: Address): Promise<boolean>; delayMs: number };
 };
@@ -47,6 +51,8 @@ const MAX_REPLAYS = 1000;
 const MAX_REMEMBERED_PAYMENTS = 10_000;
 // Receipts looked up by one request: its own payer's first, then the oldest.
 const CHECKS_PER_REQUEST = 3;
+// Order requests served at once; the rest are told to come back.
+const MAX_ORDER_REQUESTS = 16;
 
 async function readBody(request: IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = [];
@@ -68,6 +74,7 @@ const json = (status: number, value: unknown, headers: Record<string, string> = 
 export function providerServer(options: Options): Server {
   const { account, chainId, requirements, settlement } = options;
   const path = `/agents/${options.label}/mcp`;
+  const orderPath = new RegExp(`^/agents/${options.label}/orders/(0x[0-9a-f]{64})$`);
   // Answers to paid requests, so that a retry is neither served differently nor charged again.
   const replays = new Map<string, { expires: number; answer: Promise<Answer> }>();
 
@@ -198,9 +205,32 @@ export function providerServer(options: Options): Server {
     });
   }
 
+  /** Already paid for on chain, so nothing is asked: the order says who it is for and what. */
+  let ordersInFlight = 0;
+  async function order(orderId: Hex): Promise<Answer> {
+    if (ordersInFlight >= MAX_ORDER_REQUESTS) return json(429, { error: "busy, try again" }, { "retry-after": "5" });
+    let delivery: Delivery;
+    ordersInFlight++;
+    try {
+      delivery = await options.deliver!(orderId);
+    } catch (error) {
+      console.error(`order ${orderId}:`, error instanceof Error ? error.message : error);
+      return json(502, { error: "could not serve the order, try again" });
+    } finally {
+      ordersInFlight--;
+    }
+    if (delivery.kind === "unknown") return json(404, { error: "no such order here" });
+    if (delivery.kind === "early") return json(425, { error: "too early, try again" }, { "retry-after": "12" });
+    if (delivery.kind === "closed") return json(409, { error: delivery.reason });
+    const { kind, ...served } = delivery;
+    return json(200, served);
+  }
+
   async function handle(request: IncomingMessage): Promise<Answer> {
     const { url = "", method } = request;
     if (url === "/health") return json(200, { ok: true });
+    const asked = options.deliver && orderPath.exec(url);
+    if (asked) return method === "POST" ? order(asked[1] as Hex) : json(405, {}, { allow: "POST" });
     if (url !== path) return json(404, {});
     if (method !== "POST") return json(405, {}, { allow: "POST" });
     const body = await readBody(request);

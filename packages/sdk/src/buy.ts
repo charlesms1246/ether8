@@ -21,6 +21,7 @@ import {
   parseAbi,
   parseEventLogs,
   stringToHex,
+  verifyTypedData,
   zeroAddress,
 } from "viem";
 
@@ -53,14 +54,12 @@ const MSG_SENDER: Address = "0x0000000000000000000000000000000000000001";
 const ETH_USDC_FEE = 500;
 const ETH_USDC_TICK_SPACING = 10;
 
-/** The per-transaction gas cap (EIP-7825). */
-const GAS_CAP = 1n << 24n;
-
 /** Sepolia can need far more than a bare estimate: take the node's figure and add half, as the
- *  agents do, up to the per-transaction cap. */
+ *  agents do, up to what a block can hold. */
 async function paddedGas(client: PublicClient, call: Parameters<PublicClient["estimateContractGas"]>[0]) {
-  const gas = ((await client.estimateContractGas(call)) * 3n) / 2n;
-  return gas < GAS_CAP ? gas : GAS_CAP;
+  const [estimate, block] = await Promise.all([client.estimateContractGas(call), client.getBlock()]);
+  const gas = (estimate * 3n) / 2n;
+  return gas < block.gasLimit ? gas : block.gasLimit;
 }
 
 const DOMAIN_NAME = "Ether8 RouteHook";
@@ -288,6 +287,80 @@ export async function signReceipt(
     primaryType: "Receipt",
     message: { orderId: params.orderId, requestHash: params.record.requestHash, responseHash: params.responseHash },
   });
+}
+
+export type FetchParams = {
+  /** The provider's `agent-endpoint[mcp]`. */
+  endpoint: string;
+  chain: Chain;
+  hook: Address;
+  orderId: Hex;
+  record: Record;
+  /** How long to keep asking while the provider says it is too early. Default 90 s. */
+  waitMs?: number;
+};
+
+export type Fetched = {
+  /** The provider's answer, byte for byte as it was hashed. */
+  response: string;
+  responseHash: Hex;
+  providerSignature: Hex;
+};
+
+const MAX_DELIVERY_BYTES = 64 * 1024;
+const ASK_AGAIN_MS = 6_000;
+
+/** The URL under which a provider serves a routed order, next to its endpoint. */
+export function orderUrl(endpoint: string, orderId: Hex): string {
+  if (!endpoint.endsWith("/mcp")) throw new Error("the endpoint does not end in /mcp");
+  const { protocol, hostname } = new URL(endpoint);
+  // a provider's answer is only as good as the wire it came over; plain http is for this machine
+  if (protocol !== "https:" && !(protocol === "http:" && (hostname === "127.0.0.1" || hostname === "localhost"))) {
+    throw new Error("the endpoint must be https");
+  }
+  return `${endpoint.slice(0, -"/mcp".length)}/orders/${orderId.toLowerCase()}`;
+}
+
+/** Ask the provider for an order's answer, and return it only if the provider's signature is over
+ *  exactly these bytes, this order and the request it was opened with. */
+export async function fetchDelivery(params: FetchParams): Promise<Fetched> {
+  const url = orderUrl(params.endpoint, params.orderId);
+  const deadline = Date.now() + (params.waitMs ?? 90_000);
+  for (;;) {
+    // the provider chooses where this goes: no redirects, and a bounded wait and answer
+    const reply = await fetch(url, { method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000) });
+    const text = await boundedText(reply, MAX_DELIVERY_BYTES);
+    if (reply.ok) {
+      const { response, providerSignature } = JSON.parse(text) as Fetched;
+      if (typeof response !== "string") throw new Error("the provider sent no response");
+      const responseHash = keccak256(stringToHex(response));
+      const signed = await verifyTypedData({
+        address: params.record.provider,
+        domain: domain(params.chain.id, params.hook),
+        types: receiptTypes,
+        primaryType: "Receipt",
+        message: { orderId: params.orderId, requestHash: params.record.requestHash, responseHash },
+        signature: providerSignature,
+      });
+      if (!signed) throw new Error("the provider's signature does not match its response");
+      return { response, responseHash, providerSignature };
+    }
+    if ((reply.status !== 425 && reply.status !== 502) || Date.now() + ASK_AGAIN_MS > deadline) {
+      throw new Error(`the provider answered ${reply.status}: ${text.slice(0, 200)}`);
+    }
+    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+  }
+}
+
+async function boundedText(reply: Response, limit: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of reply.body ?? []) {
+    size += chunk.length;
+    if (size > limit) throw new Error("the provider's answer is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /** Co-sign the provider's receipt and release payment to the provider. */
