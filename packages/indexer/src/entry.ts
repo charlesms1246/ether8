@@ -18,6 +18,42 @@ export type Entry = {
   status: Status;
   // Seeded entries are never claimed; a provider claims through onboarding.
   claimed: false;
+  // On-chain services (source "onchain"). All optional, and canonicalJson drops undefined members,
+  // so the entry hash of every other source is unchanged.
+  /** EVM chain id of the deployment this entry describes. */
+  chainId?: number;
+  /** The contract read for activity; `addressKind` says what it is. */
+  address?: string;
+  addressKind?: "token" | "contract" | "registry";
+  /** The protocol slug (DefiLlama): the "venue" concept planned for dictionary v3. */
+  venue?: string;
+  /** DefiLlama yields pool id, for pool-level entries. */
+  pool?: string;
+  metrics?: { tvlUsd: number; apy?: number; volume24h?: number };
+  /**
+   * Activity read from the chain: logs emitted by the address in `blocks` blocks ending at `toBlock`.
+   * Scope "venue": the entry has no address and these are its venue's numbers on the same chain.
+   */
+  activity?: { blocks: number; logs: number; toBlock: number; scope: "self" | "venue" };
+  /** 0–10000, see `activityScore` in sources/onchain.ts. */
+  activityScore?: number;
+  /** An ERC-8004 agent (source "agents"); `address` is its identity registry. */
+  agent?: AgentInfo;
+};
+
+export type AgentInfo = {
+  id: string;
+  owner: string;
+  /** How the registration was read: inline data URI, fetched over https (or an IPFS gateway), or not. */
+  card: "data" | "https" | "ipfs" | "unfetched" | "unreadable" | "none";
+  name?: string;
+  /** Service names the card lists (MCP, A2A, ENS, ...). */
+  services?: string[];
+  /** The ENS name the card claims (an `ENS` service, the ENSIP-25 link); not verified here. */
+  ens?: string;
+  supportedTrust?: string[];
+  /** From the paired ReputationRegistry: distinct clients and feedback count over them. */
+  reputation?: { clients: number; feedback: number };
 };
 
 export type Source = {
@@ -71,6 +107,9 @@ export function entryKey(entry: Entry): string {
   const target = parts ? parts.host + parts.path : entry.endpoint;
   // One of our providers serves every intent it joined from the same endpoint: one entry each.
   if (entry.source === "ether8") return `${entry.payTo?.toLowerCase()}|${target}|${entry.intent}`;
+  // One protocol per chain, or one pool. Protocols can share a token address, so the venue is in the key.
+  if (entry.source === "agents") return `agents|eip155:${entry.chainId}|${entry.address?.toLowerCase()}|${entry.agent?.id}`;
+  if (entry.source === "onchain") return `onchain|eip155:${entry.chainId}|${entry.venue}|${entry.pool ?? ""}`;
   if (entry.payTo) return `${entry.payTo.startsWith("0x") ? entry.payTo.toLowerCase() : entry.payTo}|${target}`;
   return `|${target}|${entry.ioSchemaHash ?? ""}`;
 }
