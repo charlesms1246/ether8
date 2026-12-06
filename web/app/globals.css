@@ -26,6 +26,10 @@
   --bad-fg: #8a1c1c;
   --neutral-bg: #ececef;
   --neutral-fg: #2b2b31;
+  /* The board's blobs (board.tsx): light, desaturated, near the accent. Checked for AA under text. */
+  --blob-a: #a9b4f2; /* periwinkle */
+  --blob-b: #9fd8cf; /* soft teal */
+  --blob-c: #f5c6a5; /* pale peach */
 
   /* An 8 px grid. */
   --s1: 0.5rem;

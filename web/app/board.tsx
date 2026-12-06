@@ -1,13 +1,18 @@
 "use client";
 
-// The background: a board of identical rounded pixels behind every page. It shows what a search
-// does: a query leaves the search bar and travels to the provider that holds the title of the
-// answer on screen (read live, by the answer card). With no answer loaded the board only drifts.
-// Cells glow faintly near the pointer, and each keystroke in the search bar sends a ring out from
-// it. The board dims behind the content column, follows the theme tokens and is still under
-// prefers-reduced-motion. One requestAnimationFrame, paused while the tab is hidden; the static
-// board is drawn once into an offscreen canvas. Decorative, so hidden from assistive technology.
+// The background: a board of identical rounded pixels behind every page, used as a mask over a few
+// large soft colour blobs that drift slowly (lib/blob-field.ts): each cell takes the colour of the
+// blobs beneath it, and cells away from them stay a neutral light grey. On top, the board shows
+// what a search does: a query leaves the search bar and travels to the provider that holds the
+// title of the answer on screen (read live, by the answer card). With no answer loaded the board
+// only drifts. Cells glow faintly near the pointer, and each keystroke in the search bar sends a
+// ring out from it. The board dims behind the content column, follows the theme tokens and is
+// still (static blobs) under prefers-reduced-motion. One requestAnimationFrame, paused while the
+// tab is hidden. Per frame, the blob field is sampled once per cell into a cols × rows image,
+// scaled up without smoothing and cut by the cell mask, drawn once into an offscreen canvas.
+// Decorative, so hidden from assistive technology.
 import { useEffect, useRef } from "react";
+import { type Blob, BLOB_ALPHA, type Rgb, blobField, defaultBlobs, hexRgb } from "@/lib/blob-field";
 import { BOARD_EVENT, type BoardSignal, type BoardTarget, currentTarget } from "@/lib/board-signal";
 
 type Point = [number, number];
@@ -23,6 +28,7 @@ const NODE_RADIUS = 4.2;
 const POINTER_RADIUS = 6;
 const CONTENT = 760; // px: the content column the board dims behind
 const MAX_DPR = 2;
+const GREY_ALPHA = 0.11; // a neutral cell at the edge of the page
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -36,9 +42,12 @@ export function Board() {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const board = document.createElement("canvas");
+    const mask = document.createElement("canvas"); // the rounded cells, opaque, at device pixels
+    const tint = document.createElement("canvas"); // one pixel per cell: the blob field
+    const tintCtx = tint.getContext("2d");
+    if (!tintCtx) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const dark = matchMedia("(prefers-color-scheme: dark)");
+    const started = performance.now();
 
     let colours = { accent: "", ink: "", faint: "", label: "", font: "" };
     let w = 0;
@@ -46,6 +55,9 @@ export function Board() {
     let cols = 0;
     let rows = 0;
     let quiet = new Float32Array(0);
+    let field: ImageData | null = null;
+    let blobs: Blob[] = [];
+    let grey: Rgb = [139, 139, 149];
     let hot = new Float32Array(0); // accent cells this frame
     let soft = new Float32Array(0); // ink cells this frame
     const lit: number[] = [];
@@ -97,8 +109,8 @@ export function Board() {
       const dpr = Math.min(devicePixelRatio || 1, MAX_DPR);
       w = canvas!.clientWidth;
       h = canvas!.clientHeight;
-      canvas!.width = board.width = Math.round(w * dpr);
-      canvas!.height = board.height = Math.round(h * dpr);
+      canvas!.width = mask.width = Math.round(w * dpr);
+      canvas!.height = mask.height = Math.round(h * dpr);
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       cols = Math.ceil(w / PITCH);
       rows = Math.ceil(h / PITCH);
@@ -116,16 +128,32 @@ export function Board() {
       snakes.length = 0;
       rings.length = 0;
 
-      const b = board.getContext("2d")!;
-      b.setTransform(dpr, 0, 0, dpr, 0, 0);
-      b.clearRect(0, 0, w, h);
-      b.fillStyle = colours.faint;
-      const base = dark.matches ? 0.16 : 0.11;
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++) {
-          b.globalAlpha = base * quiet[y * cols + x];
-          cell(b, x, y);
-        }
+      grey = hexRgb(colours.faint) ?? grey;
+      const hue = (name: string, fallback: Rgb) => hexRgb(read(name, "")) ?? fallback;
+      blobs = defaultBlobs([hue("--blob-a", [169, 180, 242]), hue("--blob-b", [159, 216, 207]), hue("--blob-c", [245, 198, 165])]);
+      tint.width = cols;
+      tint.height = rows;
+      field = tintCtx!.createImageData(cols, rows);
+
+      const m = mask.getContext("2d")!;
+      m.setTransform(dpr, 0, 0, dpr, 0, 0);
+      m.clearRect(0, 0, w, h);
+      m.fillStyle = "#000";
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cell(m, x, y);
+    }
+
+    /** The blobs at time `now` (still under reduced motion), sampled per cell and masked by the cells. */
+    function paintField(now: number) {
+      if (!field) return;
+      const t = motion.matches ? 0 : (now - started) / 1000;
+      blobField(field.data, { cols, rows, pitch: PITCH, width: w, height: h, blobs, t, grey, quiet, greyAlpha: GREY_ALPHA, blobAlpha: BLOB_ALPHA });
+      tintCtx!.putImageData(field, 0, 0);
+      ctx!.globalAlpha = 1;
+      ctx!.imageSmoothingEnabled = false;
+      ctx!.drawImage(tint, 0, 0, cols * PITCH, rows * PITCH);
+      ctx!.globalCompositeOperation = "destination-in";
+      ctx!.drawImage(mask, 0, 0, w, h);
+      ctx!.globalCompositeOperation = "source-over";
     }
 
     // Catmull-Rom through the waypoints with a slow lateral wave, sampled by length.
@@ -235,8 +263,7 @@ export function Board() {
         }
 
       ctx!.clearRect(0, 0, w, h);
-      ctx!.globalAlpha = 1;
-      ctx!.drawImage(board, 0, 0, w, h);
+      paintField(now);
       for (const [buf, colour] of [
         [soft, colours.ink],
         [hot, colours.accent],
@@ -347,7 +374,6 @@ export function Board() {
     document.documentElement.addEventListener("pointerleave", onLeave);
     document.addEventListener("visibilitychange", onVisibility);
     motion.addEventListener("change", restart);
-    dark.addEventListener("change", relayout);
     document.fonts?.ready.then(() => motion.matches && still());
     return () => {
       cancelAnimationFrame(raf);
@@ -357,7 +383,6 @@ export function Board() {
       document.documentElement.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("visibilitychange", onVisibility);
       motion.removeEventListener("change", restart);
-      dark.removeEventListener("change", relayout);
     };
   }, []);
 
