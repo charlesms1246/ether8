@@ -451,10 +451,15 @@ export async function fetchDelivery(params: FetchParams): Promise<Fetched> {
 async function boundedText(reply: Response, limit: number): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of reply.body ?? []) {
-    size += chunk.length;
-    if (size > limit) throw new Error("the provider's answer is too large");
-    chunks.push(chunk);
+  // A reader loop, not for-await: browser typings give ReadableStream no async iterator.
+  const reader = reply.body?.getReader();
+  for (let r = await reader?.read(); reader && r && !r.done; r = await reader.read()) {
+    size += r.value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error("the provider's answer is too large");
+    }
+    chunks.push(r.value);
   }
   return Buffer.concat(chunks).toString("utf8");
 }
