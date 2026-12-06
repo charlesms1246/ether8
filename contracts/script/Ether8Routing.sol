@@ -71,17 +71,31 @@ abstract contract Ether8Routing is Ether8Tree {
         _create2(c, _rankerCode(c, operator, r.scores));
 
         Tree memory t = _tree(c, operator);
-        if (t.awarder.owner() == operator) t.awarder.transferOwnership(address(r.ranker));
+        if (t.awarder.owner() == operator) {
+            address sponsor = _sponsor(c, operator);
+            if (sponsor != address(0)) t.awarder.setSponsor(sponsor);
+            t.awarder.transferOwnership(address(r.ranker));
+        }
         if (t.awarder.owner() != address(r.ranker)) {
             revert StaleDeployment(address(t.resolver));
         }
     }
 
-    /// @dev An intent answers `best`, `second` and `cheapest`; the bare intent follows `best`.
+    /// @dev Who may write `featured.` names; none unless a sponsored market is added.
+    function _sponsor(Config memory, address) internal view virtual returns (address) {
+        return address(0);
+    }
+
+    /// @dev An intent answers `best`, `second` and `cheapest`, and `featured` with its aliases
+    ///      `sponsored` and `promoted`; the bare intent follows `best`.
     function _addRoutedIntent(Config memory c, address operator, string memory intent) internal {
         _addIntent(c, operator, intent, "best");
         _addIntent(c, operator, intent, "second");
         _addIntent(c, operator, intent, "cheapest");
+        _addIntent(c, operator, intent, "featured");
+        string memory featured = string.concat("featured.", intent);
+        _linkAlias(c, operator, string.concat("sponsored.", intent), featured);
+        _linkAlias(c, operator, string.concat("promoted.", intent), featured);
     }
 
     /// @dev Sent by the provider, whose account is also the payment address: it lists that account

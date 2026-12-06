@@ -8,8 +8,10 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AliasManager} from "../AliasManager.sol";
+import {IFeatured} from "../interfaces/IFeatured.sol";
 import {OrganicRanker} from "../OrganicRanker.sol";
 import {ScoreBook} from "../ScoreBook.sol";
+import {Weights} from "../Weights.sol";
 import {Escrow} from "./Escrow.sol";
 import {Swrr} from "./Swrr.sol";
 import {Ticket, TicketFactory} from "./Ticket.sol";
@@ -21,6 +23,10 @@ library RouteSync {
     int24 internal constant TICK_SPACING = 1;
     uint160 internal constant SQRT_PRICE_1_1 = 2 ** 96;
 
+    /// @dev The prefix that names an intent's sponsored pool, which routes `featured.<intent>`.
+    bytes9 internal constant SPONSORED = "featured.";
+
+    error NotPublished();
     error InvalidRule();
     error NoRule();
     error UnknownVersion();
@@ -56,6 +62,8 @@ library RouteSync {
         Ticket ticket;
         uint32 maxRequestBytes;
         uint16 id;
+        /// @dev When the snapshot stops taking orders; 0 for never.
+        uint40 expiresAt;
         /// @dev 64 bits per member.
         uint256[4] credits;
         address[16] members;
@@ -94,6 +102,13 @@ library RouteSync {
         uint64 epoch;
         /// @dev The epoch of the snapshot being replaced; 0 if none.
         uint64 previous;
+        IFeatured market;
+    }
+
+    /// @notice A pool is named by its intent, or `featured.<intent>` for the sponsored pool.
+    function parse(string calldata name) internal pure returns (bool sponsored, string calldata intent) {
+        sponsored = bytes(name).length > 9 && bytes9(bytes(name)[:9]) == SPONSORED;
+        intent = sponsored ? name[9:] : name;
     }
 
     /// @notice Takes the snapshot (`RouteHook.sync`): members, weights and carried credits from
@@ -126,9 +141,46 @@ library RouteSync {
         p.inactive = 0;
         p.weights = weights;
         p.maxRequestBytes = rule.maxRequestBytes;
+        p.expiresAt = _expiry(intent, s);
     }
 
-    /// @notice The snapshot's members: the providers ranked on the scores of `epoch - 1` that are
+    /// @dev Units are sold for one epoch, so a sponsored snapshot lasts no longer than the answer
+    ///      of `featured.`: to the end of the next epoch, while the next award is awaited. Organic
+    ///      weights stay until they are replaced (DC27-d).
+    function _expiry(string calldata name, Snapshot memory s) internal view returns (uint40) {
+        (bool sponsored,) = parse(name);
+        // a timestamp
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return sponsored ? uint40((s.epoch + 2) * uint256(s.scores.EPOCH_SECONDS())) : 0;
+    }
+
+    /// @dev The organic pool weighs the ranking of the scores of `epoch - 1`. The sponsored pool
+    ///      weighs what each holder of the epoch's units held times that score, once
+    ///      `featured.<intent>` was written, which waits for every claim; if the units did not
+    ///      sell, it weighs the ranking too. Either is only available once published.
+    function _shares(string calldata name, Snapshot memory s) internal view returns (Ranked memory r) {
+        (bool sponsored, string calldata intent) = parse(name);
+        r.intent = intent;
+        bytes32 key = keccak256(bytes(intent));
+        if (!sponsored) {
+            if (s.ranker.publishedEpoch(key) != s.epoch) revert NotPublished();
+            (r.providers, r.shares) = s.ranker.rank(intent, s.epoch - 1);
+            return r;
+        }
+        if (s.market.awardedEpoch(key) != s.epoch) revert NotPublished();
+        bool sold;
+        (sold, r.providers, r.shares) = s.market.featured(intent);
+        if (!sold) return r;
+
+        uint256[] memory power = new uint256[](r.providers.length);
+        for (uint256 i; i < power.length; ++i) {
+            (uint16 score,) = s.scores.scoreOf(r.providers[i], s.epoch - 1);
+            power[i] = uint256(r.shares[i]) * score;
+        }
+        (r.providers, r.shares) = Weights.split(r.providers, power);
+    }
+
+    /// @notice The snapshot's members: the providers ranked as `_shares` says that are
     ///         claimed with a score at the floor (`ScoreBook.eligible`), opted in to the version
     ///         and bonded, in rank order, at most 16. Weights are scaled to 10,000. Members of the
     ///         previous snapshot keep their credits, new ones start at 0 (DC27-s). Records each
@@ -137,10 +189,10 @@ library RouteSync {
         Pool storage p,
         mapping(address => Bond) storage bonds,
         mapping(address => mapping(uint32 => bool)) storage opted,
-        string calldata intent,
+        string calldata name,
         Snapshot memory s
     ) internal returns (address[] memory list, uint256 weights, int256[] memory credits) {
-        (address[] memory ranked, uint32[] memory rankedShares) = s.ranker.rank(intent, s.epoch - 1);
+        Ranked memory r = _shares(name, s);
         Members memory m = Members(
             new address[](Swrr.MAX_MEMBERS),
             new uint256[](Swrr.MAX_MEMBERS),
@@ -148,9 +200,10 @@ library RouteSync {
             Swrr.loadCredits(p.credits, p.n),
             0
         );
-        for (uint256 i; i < ranked.length && m.n < Swrr.MAX_MEMBERS; ++i) {
-            if (!_qualifies(bonds[ranked[i]], opted[ranked[i]], intent, s, ranked[i])) continue;
-            _admit(bonds[ranked[i]], m, s, ranked[i], rankedShares[i]);
+        for (uint256 i; i < r.providers.length && m.n < Swrr.MAX_MEMBERS; ++i) {
+            address provider = r.providers[i];
+            if (!_qualifies(bonds[provider], opted[provider], r.intent, s, provider)) continue;
+            _admit(bonds[provider], m, s, provider, r.shares[i]);
         }
         (list, credits) = (m.list, m.credits);
         uint256[] memory shares = m.shares;
@@ -161,6 +214,13 @@ library RouteSync {
             mstore(credits, n)
         }
         weights = normalise(shares);
+    }
+
+    /// @dev The intent of a pool and its providers best first, with their weights.
+    struct Ranked {
+        string intent;
+        address[] providers;
+        uint32[] shares;
     }
 
     struct Members {
@@ -175,7 +235,7 @@ library RouteSync {
     function _qualifies(
         Bond storage b,
         mapping(uint32 => bool) storage opted,
-        string calldata intent,
+        string memory intent,
         Snapshot memory s,
         address provider
     ) internal view returns (bool) {
@@ -332,8 +392,9 @@ library RouteSync {
         IPoolManager manager,
         Currency usdc
     ) external returns (Ticket ticket, bytes32 node) {
-        bytes32 intentNode = keccak256(abi.encode(aliases.ROOT_NODE(), keccak256(bytes(intent))));
-        node = keccak256(abi.encode(intentNode, keccak256("best")));
+        (bool sponsored, string calldata base) = parse(intent);
+        bytes32 intentNode = keccak256(abi.encode(aliases.ROOT_NODE(), keccak256(bytes(base))));
+        node = keccak256(abi.encode(intentNode, keccak256(bytes(sponsored ? "featured" : "best"))));
         if (!aliases.isCanonical(node)) revert NotCanonical(node);
         ticket = tickets.deploy(string.concat("Ether8 ticket ", intent));
         p.ticket = ticket;

@@ -4,14 +4,13 @@ pragma solidity 0.8.25;
 import {ProviderBook} from "./ProviderBook.sol";
 import {ScoreBook} from "./ScoreBook.sol";
 import {TitleAwarder} from "./TitleAwarder.sol";
+import {Weights} from "./Weights.sol";
 
 /// @notice Turns the scores of the last closed epoch into the organic answers of an intent for the
 ///         current epoch: `best`, `cheapest` and `second`.
 /// @dev It owns the `TitleAwarder` and has no owner itself, so scores alone decide organic titles.
 ///      It reads no auction state.
 contract OrganicRanker {
-    uint256 internal constant TOTAL_WEIGHT = 10_000;
-
     TitleAwarder public immutable AWARDER;
     ScoreBook public immutable SCORES;
     ProviderBook public immutable PROVIDERS;
@@ -72,58 +71,20 @@ contract OrganicRanker {
         uint32[] memory all = new uint32[](1);
         runnerUp[0] = providers[1];
         // forge-lint: disable-next-line(unsafe-typecast)
-        all[0] = uint32(TOTAL_WEIGHT);
+        all[0] = uint32(Weights.TOTAL);
         AWARDER.award(intent, "second", runnerUp, all, ruleVersion, _isClaimed(providers[1]));
     }
 
-    /// @notice The weights, in basis points and best first, that the scores of `scoreEpoch` give.
-    ///         Each provider gets the rounded-down share of `score ^ SHARPNESS`, and the remainder
-    ///         goes to the highest, the earliest member on a tie. A cluster counts as its best
-    ///         member alone.
+    /// @notice The weights, in basis points and best first, that the scores of `scoreEpoch` give:
+    ///         shares of `score ^ SHARPNESS`, split as `Weights.split` does. A cluster counts as its
+    ///         best member alone.
     function rank(string calldata intent, uint64 scoreEpoch)
         public
         view
         returns (address[] memory providers, uint32[] memory weights)
     {
         address[] memory members = PROVIDERS.membersOf(intent);
-        uint256[] memory power = _power(members, scoreEpoch);
-
-        uint256 total;
-        uint256 top;
-        for (uint256 i; i < members.length; ++i) {
-            total += power[i];
-            if (power[i] > power[top]) top = i;
-        }
-        if (total == 0) return (new address[](0), new uint32[](0));
-
-        uint256[] memory share = new uint256[](members.length);
-        uint256 remainder = TOTAL_WEIGHT;
-        for (uint256 i; i < members.length; ++i) {
-            share[i] = TOTAL_WEIGHT * power[i] / total;
-            remainder -= share[i];
-        }
-        share[top] += remainder;
-
-        providers = new address[](members.length);
-        weights = new uint32[](members.length);
-        uint256 n;
-        // Insertion by weight keeps earlier members ahead of equal later ones.
-        for (uint256 i; i < members.length; ++i) {
-            if (share[i] == 0) continue;
-            uint256 j = n++;
-            for (; j > 0 && weights[j - 1] < share[i]; --j) {
-                providers[j] = providers[j - 1];
-                weights[j] = weights[j - 1];
-            }
-            providers[j] = members[i];
-            // a share is at most 10,000
-            // forge-lint: disable-next-line(unsafe-typecast)
-            weights[j] = uint32(share[i]);
-        }
-        assembly ("memory-safe") {
-            mstore(providers, n)
-            mstore(weights, n)
-        }
+        return Weights.split(members, _power(members, scoreEpoch));
     }
 
     function _power(address[] memory members, uint64 scoreEpoch) internal view returns (uint256[] memory power) {

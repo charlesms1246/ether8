@@ -4,15 +4,15 @@ pragma solidity 0.8.25;
 import {Script, console} from "forge-std/Script.sol";
 import {Ether8Tree, IIdentityRegistry} from "./Ether8Tree.sol";
 import {IndexRoot} from "../src/IndexRoot.sol";
-import {Ether8Routing} from "./Ether8Routing.sol";
 import {Ether8Search} from "./Ether8Search.sol";
+import {Ether8Sponsored} from "./Ether8Sponsored.sol";
 
 /// @notice Sepolia entry points. Load the environment, then run one step, for example:
 ///         forge script script/Ether8.s.sol:Ether8 --rpc-url sepolia --broadcast --slow --skip-simulation
 ///         and add `--sig "intent(string)" swap-eth-usd` for the other entry points.
 /// @dev `--skip-simulation` makes every gas limit come from the node. Foundry's local estimates
 ///      are far too low for Sepolia's current gas costs, and the transactions then fail.
-contract Ether8 is Script, Ether8Routing, Ether8Search {
+contract Ether8 is Script, Ether8Sponsored, Ether8Search {
     uint256 internal constant PROVIDER_MIN_BALANCE = 0.01 ether;
     uint256 internal constant PROVIDER_TOP_UP = 0.015 ether;
 
@@ -23,6 +23,7 @@ contract Ether8 is Script, Ether8Routing, Ether8Search {
         address operator = _startOperator();
         Tree memory t = _deployTree(c, operator);
         Routing memory r = _deployRouting(c, operator);
+        Sponsored memory s = _deploySponsored(c, operator);
         vm.stopBroadcast();
 
         console.log("root registry    ", address(t.rootRegistry));
@@ -33,6 +34,9 @@ contract Ether8 is Script, Ether8Routing, Ether8Search {
         console.log("provider book    ", address(r.providers));
         console.log("score book       ", address(r.scores));
         console.log("organic ranker   ", address(r.ranker));
+        console.log("provider names   ", address(s.names));
+        console.log("eligibility hook ", address(s.hook));
+        console.log("sponsored market ", address(s.market));
     }
 
     function intent(string calldata intentLabel) external {
@@ -190,6 +194,54 @@ contract Ether8 is Script, Ether8Routing, Ether8Search {
         vm.stopPrank();
         console.log("simulation ok; root resolver after", c.ethRegistry.getResolver(c.rootLabel));
         console.log("materialiser after", t.aliases.materialiser());
+    }
+
+    /// @notice The addresses at this salt as `.env` lines, with a resolver per provider label.
+    ///         Needs no key and sends nothing: all of them follow from the operator and the salt.
+    function addresses(string calldata intentLabel, string[] calldata labels) external view {
+        Config memory c = _config();
+        address operator = vm.envAddress("ROOT_NAME_OWNER");
+        Tree memory t = _tree(c, operator);
+        Routing memory r = _routing(c, operator);
+
+        _line("ETHER8_ROOT_REGISTRY", address(t.rootRegistry));
+        _line("ETHER8_PROVIDER_REGISTRY", address(t.providerRegistry));
+        _line("ETHER8_TITLE_RESOLVER", address(t.resolver));
+        _line("ETHER8_ALIAS_MANAGER", address(t.aliases));
+        _line("ETHER8_TITLE_AWARDER", address(t.awarder));
+        _line(
+            string.concat("ETHER8_TITLE_REGISTRY_", _envName(intentLabel)),
+            c.factory.predictProxyAddress(operator, _salt(c, "registry", intentLabel))
+        );
+        for (uint256 i; i < labels.length; ++i) {
+            _line(
+                string.concat("ETHER8_RESOLVER_", _envName(labels[i])),
+                address(_providerResolver(c, operator, labels[i]))
+            );
+        }
+        _line("PROVIDERBOOK_ADDRESS", address(r.providers));
+        _line("SCOREBOOK_ADDRESS", address(r.scores));
+        _line("ORGANIC_RANKER_ADDRESS", address(r.ranker));
+        _printLayers(c, operator);
+    }
+
+    function _printLayers(Config memory c, address operator) private view {
+        Sponsored memory s = _sponsored(c, operator);
+        _line("PROVIDER_NAMES", address(s.names));
+        _line("ELIGIBILITY_HOOK", address(s.hook));
+        _line("SPONSORED_MARKET", address(s.market));
+        Search memory search_ = _search(c, operator);
+        _line("INDEX_ROOT", address(search_.index));
+        _line("SEARCH_RESOLVER", address(search_.resolver));
+    }
+
+    function _line(string memory name, address value) private pure {
+        console.log(string.concat(name, "=", vm.toString(value)));
+    }
+
+    /// @dev A label as part of a variable name: upper case, with `_` for `-`.
+    function _envName(string memory label) private pure returns (string memory) {
+        return vm.replace(vm.toUppercase(label), "-", "_");
     }
 
     function _rootResolver(Config memory c, address operator)

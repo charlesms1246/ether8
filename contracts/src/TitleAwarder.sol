@@ -19,6 +19,8 @@ import {AliasManager} from "./AliasManager.sol";
 ///      This contract owns the title token, so a provider cannot refuse it or move it; the winning
 ///      provider is the record's address and the first entry of its weights.
 ///      Holds the registrar role on each intent registry and the setter roles on the resolver.
+///      The owner writes the organic titles and the sponsor only `featured.`, so neither can write
+///      the other's answers.
 contract TitleAwarder is Ownable, ERC1155Holder {
     uint256 internal constant TOTAL_WEIGHT = 10_000;
     uint256 internal constant MAX_PROVIDERS = 16;
@@ -30,6 +32,9 @@ contract TitleAwarder is Ownable, ERC1155Holder {
     AliasManager public immutable ALIASES;
     uint64 public immutable EPOCH_SECONDS;
 
+    /// @notice The only account that can write `featured.`; set once.
+    address public sponsor;
+
     bytes internal _rootName;
 
     event Awarded(bytes32 indexed node, uint64 indexed epoch, address indexed holder);
@@ -37,6 +42,8 @@ contract TitleAwarder is Ownable, ERC1155Holder {
     error NotReserved(bytes name);
     error InvalidWeights();
     error InvalidProviders();
+    error NotSponsor();
+    error SponsorAlreadySet();
 
     constructor(
         address resolver,
@@ -53,6 +60,31 @@ contract TitleAwarder is Ownable, ERC1155Holder {
         EPOCH_SECONDS = epochSeconds;
     }
 
+    function setSponsor(address sponsor_) external onlyOwner {
+        if (sponsor != address(0)) revert SponsorAlreadySet();
+        sponsor = sponsor_;
+    }
+
+    /// @notice Award `featured.<intent>`. The parameters are those of `award`; `ranking` says
+    ///         whether the weights were sold or are the score-ranked fallback.
+    function feature(
+        string calldata intent,
+        address[] calldata providers,
+        uint32[] calldata weights,
+        string calldata ranking,
+        string calldata rankingRule,
+        bool claimed
+    ) external {
+        if (msg.sender != sponsor) revert NotSponsor();
+        _award(intent, "featured", providers, weights, ranking, rankingRule, claimed);
+    }
+
+    /// @notice No provider can be featured.
+    function clearFeatured(string calldata intent) external {
+        if (msg.sender != sponsor) revert NotSponsor();
+        _clear(intent, "featured");
+    }
+
     /// @notice Award an organic title. A title can be awarded once per epoch.
     /// @param providers The routed providers in rank order, at most 16 and all different; the first
     ///        one is the winner.
@@ -67,6 +99,18 @@ contract TitleAwarder is Ownable, ERC1155Holder {
         string calldata rankingRule,
         bool claimed
     ) external onlyOwner {
+        _award(intent, qualifier, providers, weights, "organic", rankingRule, claimed);
+    }
+
+    function _award(
+        string calldata intent,
+        string memory qualifier,
+        address[] calldata providers,
+        uint32[] calldata weights,
+        string memory ranking,
+        string calldata rankingRule,
+        bool claimed
+    ) internal {
         _checkRouting(providers, weights);
         bytes memory name = _canonical(intent, qualifier);
 
@@ -78,11 +122,16 @@ contract TitleAwarder is Ownable, ERC1155Holder {
             .register(qualifier, address(this), IRegistry(address(0)), address(0), 0, (epoch + 1) * EPOCH_SECONDS);
 
         ITextSetter(RESOLVER).setText(name, "claimed", claimed ? "true" : "false");
+        ITextSetter(RESOLVER).setText(name, "ranking", ranking);
         _write(name, holder, abi.encode(providers, weights), rankingRule, epoch);
     }
 
     /// @notice No provider qualifies: the answer says so and names no provider and no address.
     function clear(string calldata intent, string calldata qualifier) external onlyOwner {
+        _clear(intent, qualifier);
+    }
+
+    function _clear(string calldata intent, string memory qualifier) internal {
         bytes memory name = _canonical(intent, qualifier);
         uint64 epoch = uint64(block.timestamp) / EPOCH_SECONDS;
 
@@ -101,7 +150,7 @@ contract TitleAwarder is Ownable, ERC1155Holder {
         return (epoch + 2) * EPOCH_SECONDS;
     }
 
-    function _canonical(string calldata intent, string calldata qualifier) internal view returns (bytes memory name) {
+    function _canonical(string calldata intent, string memory qualifier) internal view returns (bytes memory name) {
         name = NameCoder.addLabel(NameCoder.addLabel(_rootName, intent), qualifier);
         if (!ALIASES.isCanonical(NameCoder.namehash(name, 0))) revert NotReserved(name);
     }
@@ -111,7 +160,6 @@ contract TitleAwarder is Ownable, ERC1155Holder {
         internal
     {
         ITextSetter(RESOLVER).setText(name, "status", "live");
-        ITextSetter(RESOLVER).setText(name, "ranking", "organic");
         ITextSetter(RESOLVER).setText(name, "rankingRule", rankingRule);
         ITextSetter(RESOLVER).setText(name, "epoch", Strings.toString(epoch));
         IDataSetter(RESOLVER).setData(name, "weights", routing);

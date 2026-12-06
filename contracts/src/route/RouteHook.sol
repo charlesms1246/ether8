@@ -14,6 +14,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {AliasManager} from "../AliasManager.sol";
+import {IFeatured} from "../interfaces/IFeatured.sol";
 import {OrganicRanker} from "../OrganicRanker.sol";
 import {ProviderBook} from "../ProviderBook.sol";
 import {ScoreBook} from "../ScoreBook.sol";
@@ -22,7 +23,7 @@ import {RouteSync} from "./RouteSync.sol";
 import {Swrr} from "./Swrr.sol";
 import {Ticket, TicketFactory} from "./Ticket.sol";
 
-/// @notice The Uniswap v4 hook that routes an intent's orders (organic mode, M5).
+/// @notice The Uniswap v4 hook that routes an intent's orders, organic or sponsored.
 ///
 /// Each intent has a service pool `USDC / Ticket`, where buying exactly one ticket is an order.
 /// The buyer's signed `Order` travels in `hookData`. The hook picks the provider by smooth
@@ -64,6 +65,7 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
     ScoreBook public immutable SCORES;
     ProviderBook public immutable PROVIDERS;
     OrganicRanker public immutable RANKER;
+    IFeatured public immutable MARKET;
     TicketFactory public immutable TICKETS;
 
     address public treasury;
@@ -118,9 +120,10 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
     event Swept(uint256 fees, uint256 burned);
 
     error NoRule();
+    /// @notice A sponsored pool takes no orders on the units of an epoch two or more back.
+    error SnapshotExpired();
     error UnknownIntent();
     error PoolExists();
-    error NotPublished();
     error AlreadySynced();
     error NotSynced();
     error InvalidSwap();
@@ -153,6 +156,7 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
         AliasManager aliases,
         ScoreBook scores,
         OrganicRanker ranker,
+        IFeatured market,
         TicketFactory tickets,
         address owner,
         address treasury_
@@ -164,6 +168,7 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
         SCORES = scores;
         PROVIDERS = scores.PROVIDERS();
         RANKER = ranker;
+        MARKET = market;
         TICKETS = tickets;
         treasury = treasury_;
     }
@@ -260,7 +265,6 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
         RouteSync.Pool storage p = _pools[k];
         if (address(p.ticket) == address(0)) revert UnknownIntent();
         uint64 epoch = SCORES.currentEpoch();
-        if (RANKER.publishedEpoch(k) != epoch) revert NotPublished();
         if (p.epoch == epoch) revert AlreadySynced();
         (uint32 version, RouteSync.Rule memory rule) = RouteSync.ruleAt(_rules[k], epoch);
 
@@ -270,7 +274,7 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
             optedIn[k],
             _rules[k],
             intent,
-            RouteSync.Snapshot(RANKER, SCORES, version, rule.providerBond, epoch, p.epoch)
+            RouteSync.Snapshot(RANKER, SCORES, version, rule.providerBond, epoch, p.epoch, MARKET)
         );
         emit Synced(k, epoch, version, members, weights);
     }
@@ -336,6 +340,7 @@ contract RouteHook is EIP712, Ownable, IUnlockCallback {
         if (!SignatureChecker.isValidSignatureNow(order.buyer, id, signature)) revert BadSignature();
         if (keccak256(request) != order.requestHash) revert RequestMismatch();
         if (p.epoch == 0) revert NotSynced();
+        if (p.expiresAt != 0 && block.timestamp >= p.expiresAt) revert SnapshotExpired();
         if (request.length > p.maxRequestBytes) revert RequestTooLong();
         uint256 price = p.price;
         if (price > order.maxPrice) revert PriceAboveMax();

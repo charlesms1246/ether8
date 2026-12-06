@@ -61,7 +61,7 @@ contract SteeringTest is RouteBase {
     /// @dev The fee of the rule in force.
     uint256 internal fee = FEE;
 
-    function setUp() public {
+    function setUp() public virtual {
         _deploy();
         honestBuyer = _actor("honest-buyer");
         attacker = _actor("attacker-buyer");
