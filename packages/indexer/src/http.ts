@@ -37,9 +37,10 @@ export async function getJson(url: string): Promise<any> {
 
 /**
  * POST a JSON body (a JSON-RPC call or batch) with the same backoff as `getJson`.
- * `pause` overrides the fixed pause before each request.
+ * `pause` overrides the fixed pause before each request. `maxBytes` refuses an answer larger than
+ * that, counted as it arrives, so a hostile node cannot make one huge answer fill memory.
  */
-export async function postJson(url: string, body: unknown, pause = DELAY_MS): Promise<any> {
+export async function postJson(url: string, body: unknown, pause = DELAY_MS, maxBytes?: number): Promise<any> {
   let wait = pause;
   for (let attempt = 0; ; attempt++) {
     await sleep(wait);
@@ -56,7 +57,7 @@ export async function postJson(url: string, body: unknown, pause = DELAY_MS): Pr
       if (attempt >= RETRIES) throw err;
       continue;
     }
-    if (res.ok) return res.json();
+    if (res.ok) return maxBytes === undefined ? res.json() : JSON.parse(await boundedText(res, maxBytes));
     await res.body?.cancel();
     if ((res.status === 429 || res.status >= 500) && attempt < RETRIES) {
       const retryAfter = Number(res.headers.get("retry-after"));
@@ -270,4 +271,15 @@ export type ProbeKind = "get" | "mcp";
 /** The probe that fits the endpoint kind. */
 export function probe(kind: ProbeKind, url: string, resolve: Lookup = dnsLookup, request: typeof fetch = fetch) {
   return kind === "mcp" ? isLiveMcp(url, resolve, request) : isLive(url, resolve, request);
+}
+
+async function boundedText(res: Response, limit: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > limit) throw new Error(`the answer is over ${limit} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
