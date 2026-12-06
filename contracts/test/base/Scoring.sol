@@ -188,7 +188,7 @@ abstract contract Scoring is Resolving, Ether8Routing {
     function _provider(string memory label) internal returns (address provider, uint256 key) {
         (provider, key) = _spawnUnclaimed(label);
         vm.startPrank(provider);
-        _claimProvider(c, operator, label, key, INTENT);
+        _claimProvider(c, operator, label, key, 0, INTENT);
         vm.stopPrank();
     }
 

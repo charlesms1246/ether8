@@ -307,7 +307,7 @@ contract RoutingTest is Scoring {
         vm.prank(operator);
         r.providers.list(gamma, "another-intent");
         vm.startPrank(gamma);
-        _claimProvider(c, operator, "m4-gamma", gammaKey, INTENT);
+        _claimProvider(c, operator, "m4-gamma", gammaKey, 0, INTENT);
         vm.stopPrank();
         assertFalse(r.providers.isMember(gamma, "another-intent"));
         assertTrue(r.providers.isMember(gamma, INTENT));
