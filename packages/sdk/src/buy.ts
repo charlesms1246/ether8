@@ -40,7 +40,7 @@ export const hookAbi = parseAbi([
 ]);
 
 const aliasesAbi = parseAbi(["function ROOT_NODE() view returns (bytes32)"]);
-const routerAbi = parseAbi(["function execute(bytes commands, bytes[] inputs, uint256 deadline) payable"]);
+export const routerAbi = parseAbi(["function execute(bytes commands, bytes[] inputs, uint256 deadline) payable"]);
 
 /** Universal Router commands, and v4 router actions (v4-periphery `Actions`). */
 const V4_SWAP = 0x10;
@@ -64,7 +64,7 @@ export async function paddedGas(client: PublicClient, call: Parameters<PublicCli
 
 const DOMAIN_NAME = "Ether8 RouteHook";
 const DOMAIN_VERSION = "1";
-const orderTypes = {
+export const orderTypes = {
   Order: [
     { name: "buyer", type: "address" },
     { name: "intentNode", type: "bytes32" },
@@ -74,7 +74,7 @@ const orderTypes = {
     { name: "nonce", type: "uint256" },
   ],
 } as const;
-const receiptTypes = {
+export const receiptTypes = {
   Receipt: [
     { name: "orderId", type: "bytes32" },
     { name: "requestHash", type: "bytes32" },
@@ -166,7 +166,7 @@ function randomNonce(): bigint {
   return BigInt(bytesToHex(bytes));
 }
 
-function domain(chainId: number, hook: Address) {
+export function domain(chainId: number, hook: Address) {
   return { name: DOMAIN_NAME, version: DOMAIN_VERSION, chainId, verifyingContract: hook } as const;
 }
 
@@ -194,19 +194,55 @@ export async function intentNode(
   return keccak256(concatHex([node, labelhash(qualifier)]));
 }
 
-/** Buy one call of `intent`, paid in ETH, in one Universal Router transaction. */
-export async function buy(params: BuyParams): Promise<Bought> {
-  const transport = http(params.rpcUrl);
-  const client = createPublicClient({ chain: params.chain, transport }) as PublicClient;
-  const wallet = createWalletClient({ account: params.account, chain: params.chain, transport });
+/** What a buyer needs before it signs: the order, with everything the purchase is made of. */
+export type PrepareParams = {
+  hook: Address;
+  intent: string;
+  qualifier?: Qualifier;
+  /** The wallet that signs the order and pays. */
+  buyer: Address;
+  request: Uint8Array | string;
+  /** The most ETH to spend; what is left is swept back. */
+  maxEth: bigint;
+  /** Seconds the signed order stays valid. Default 300. */
+  validFor?: number;
+  /** For a test; by default 256 random bits. */
+  nonce?: bigint;
+};
+
+export type Prepared = {
+  chainId: number;
+  hook: Address;
+  intent: string;
+  qualifier: Qualifier;
+  /** The pool's name for the hook: the intent, or `featured.<intent>`. */
+  pool: string;
+  order: Order;
+  /** The request as bytes, which travels in `hookData` beside the signature. */
+  request: Hex;
+  price: bigint;
+  fee: bigint;
+  /** USDC the hook takes: price plus fee. */
+  paid: bigint;
+  usdc: Address;
+  ticket: Address;
+  usdcFirst: boolean;
+  poolKey: { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
+  maxEth: bigint;
+  epoch: bigint;
+};
+
+/** Read what a purchase of one call of `intent` is made of, and build the order a buyer signs. Signs and sends nothing. */
+export async function prepareOrder(client: PublicClient, chainId: number, params: PrepareParams): Promise<Prepared> {
   const { hook, intent } = params;
-  const pool = poolIntent(intent, params.qualifier);
+  const qualifier = params.qualifier ?? "best";
+  const pool = poolIntent(intent, qualifier);
 
   const [routing, key, usdc, node, block] = await Promise.all([
     client.readContract({ address: hook, abi: hookAbi, functionName: "routing", args: [pool] }),
     client.readContract({ address: hook, abi: hookAbi, functionName: "poolKey", args: [pool] }),
     client.readContract({ address: hook, abi: hookAbi, functionName: "USDC" }),
-    intentNode(client, hook, intent, params.qualifier),
+    intentNode(client, hook, intent, qualifier),
     client.getBlock(),
   ]);
   const [epoch, , price, fee] = routing;
@@ -214,26 +250,43 @@ export async function buy(params: BuyParams): Promise<Bought> {
 
   const request = toBytesHex(params.request);
   const order: Order = {
-    buyer: params.account.address,
+    buyer: params.buyer,
     intentNode: node,
     maxPrice: price,
     requestHash: keccak256(request),
     deadline: block.timestamp + BigInt(params.validFor ?? 300),
-    nonce: randomNonce(),
+    nonce: params.nonce ?? randomNonce(),
   };
-  const chainId = params.chain.id;
-  const signature = await wallet.signTypedData({
-    account: params.account,
-    domain: domain(chainId, hook),
-    types: orderTypes,
-    primaryType: "Order",
-    message: order,
-  });
-  const hookData = encodeAbiParameters([orderType, { type: "bytes" }, { type: "bytes" }], [order, signature, request]);
-
-  const paid = price + fee;
   const usdcFirst = key.currency0.toLowerCase() === usdc.toLowerCase();
-  const ticket = usdcFirst ? key.currency1 : key.currency0;
+  return {
+    chainId,
+    hook,
+    intent,
+    qualifier,
+    pool,
+    order,
+    request,
+    price,
+    fee,
+    paid: price + fee,
+    usdc,
+    ticket: usdcFirst ? key.currency1 : key.currency0,
+    usdcFirst,
+    poolKey: { ...key },
+    maxEth: params.maxEth,
+    epoch,
+  };
+}
+
+/** The typed data the buyer signs for `order` (EIP-712, the hook's domain). */
+export function orderTypedData(chainId: number, hook: Address, order: Order) {
+  return { domain: domain(chainId, hook), types: orderTypes, primaryType: "Order", message: order } as const;
+}
+
+/** The Universal Router call that pays in ETH, swaps for `paid` USDC and buys one ticket with the signed order. */
+export function routerCall(prepared: Prepared, signature: Hex) {
+  const { order, request, paid, usdc, ticket, usdcFirst, poolKey: key, maxEth } = prepared;
+  const hookData = encodeAbiParameters([orderType, { type: "bytes" }, { type: "bytes" }], [order, signature, request]);
   const ethUsdc = {
     currency0: zeroAddress,
     currency1: usdc,
@@ -246,12 +299,12 @@ export async function buy(params: BuyParams): Promise<Bought> {
   );
   const swapParams = [
     encodeAbiParameters(exactOutputSingle, [
-      { poolKey: ethUsdc, zeroForOne: true, amountOut: paid, amountInMaximum: params.maxEth, hookData: "0x" },
+      { poolKey: ethUsdc, zeroForOne: true, amountOut: paid, amountInMaximum: maxEth, hookData: "0x" },
     ]),
     encodeAbiParameters(exactOutputSingle, [
       { poolKey: key, zeroForOne: usdcFirst, amountOut: 1n, amountInMaximum: paid, hookData },
     ]),
-    encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [zeroAddress, params.maxEth]),
+    encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [zeroAddress, maxEth]),
     encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [ticket, 1n]),
   ];
   const inputs = [
@@ -259,6 +312,20 @@ export async function buy(params: BuyParams): Promise<Bought> {
     encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], [zeroAddress, MSG_SENDER, 0n]),
   ];
   const commands = concatHex([`0x${V4_SWAP.toString(16)}`, `0x0${SWEEP.toString(16)}`] as Hex[]);
+  return { commands, inputs, deadline: order.deadline };
+}
+
+/** Buy one call of `intent`, paid in ETH, in one Universal Router transaction. */
+export async function buy(params: BuyParams): Promise<Bought> {
+  const transport = http(params.rpcUrl);
+  const client = createPublicClient({ chain: params.chain, transport }) as PublicClient;
+  const wallet = createWalletClient({ account: params.account, chain: params.chain, transport });
+  const { hook } = params;
+
+  const prepared = await prepareOrder(client, params.chain.id, { ...params, buyer: params.account.address });
+  const { order } = prepared;
+  const signature = await wallet.signTypedData({ account: params.account, ...orderTypedData(prepared.chainId, hook, order) });
+  const { commands, inputs } = routerCall(prepared, signature);
 
   // the node estimates gas, padded; never a local estimate (TEAM.md)
   const call = {
@@ -293,6 +360,16 @@ export type SettleParams = {
   orderId: Hex;
   record: Record;
 };
+
+/** The typed data a buyer or a provider signs for a receipt of an order (EIP-712, the hook's domain). */
+export function receiptTypedData(chainId: number, hook: Address, orderId: Hex, requestHash: Hex, responseHash: Hex) {
+  return {
+    domain: domain(chainId, hook),
+    types: receiptTypes,
+    primaryType: "Receipt",
+    message: { orderId, requestHash, responseHash },
+  } as const;
+}
 
 /** The buyer's (or provider's) signature on a receipt for an order. */
 export async function signReceipt(
@@ -402,7 +479,7 @@ export async function refund(params: SettleParams): Promise<Hex> {
 }
 
 /** viem encodes `uint40` from a number. */
-function toTuple(r: Record) {
+export function toTuple(r: Record) {
   return { ...r, price: Number(r.price), fee: Number(r.fee) };
 }
 

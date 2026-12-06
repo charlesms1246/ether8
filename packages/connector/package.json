@@ -1,0 +1,25 @@
+{
+  "name": "@ether8/connector",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "serve": "node --dns-result-order=ipv4first src/main.ts"
+  },
+  "dependencies": {
+    "@ether8/names": "file:../names",
+    "@ether8/sdk": "file:../sdk",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "viem": "^2.58.10",
+    "zod": "^3.25.0",
+    "@ether8/ensip28": "file:../ensip28"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
