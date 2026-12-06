@@ -68,3 +68,4 @@ lean/.lake/
 **/vectors-out/
 **/lean/vectors/
 packages/indexer/out/
+packages/watcher/out/
