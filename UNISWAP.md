@@ -2,7 +2,7 @@
 
 Track: **Uniswap Foundation · Build with Uniswap**. Network: **Ethereum Sepolia**, on the deployed v4 PoolManager and Universal Router and the canonical CCA factory (v2.1.0).
 
-Agents search for services by ENS name: intent-based search, built as name resolution. A name such as `best.swap-eth-usd` finds the service that earned the traffic, ranked by probe-verified reliability; Uniswap sells the sponsored slots and settles the purchase through a v4 hook. Search comes first: the organic answers are earned by probes alone and involve no payment. Uniswap enters where money moves, in two places:
+Ether8 is intent search for agents, built as ENS name resolution. An agent asks for a service by name, receives the provider that ranks first for that intent, and pays for the call in one transaction. A name such as `best.swap-eth-usd` finds the service that earned the traffic, ranked by probe-verified reliability; Uniswap sells the sponsored slots and settles the purchase through a v4 hook. Search comes first: the organic answers are earned by probes alone and involve no payment. Uniswap enters where money moves, in two places:
 
 - **A Uniswap v4 hook sells one service call as a swap.** RouteHook is a hook with custom accounting on a pool that holds no liquidity. In `beforeSwap` it checks the buyer's signed order, picks the provider, keeps the payment as ERC-6909 claims, and fills the swap itself. The claims stay in escrow until the provider delivers.
 - **A Continuous Clearing Auction (CCA) sells routing weight.** For each intent and epoch, `SponsoredMarket` opens a CCA through the canonical factory that sells routing units for the sponsored title `featured.`. A validation hook, EligibilityHook, lets only providers above the quality floor bid.

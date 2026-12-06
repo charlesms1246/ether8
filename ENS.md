@@ -2,7 +2,7 @@
 
 Track: **ENS · Best Integration of AI Agents with ENSv2**. Network: **Ethereum Sepolia**, on the deployed ENSv2 release `v2-mainnet-deployment-1`.
 
-Agents search for services by ENS name: intent-based search, built as name resolution. A name such as `best.swap-eth-usd` finds the service that earned the traffic, ranked by probe-verified reliability; Uniswap sells the sponsored slots and settles the purchase through a v4 hook.
+Ether8 is intent search for agents, built as ENS name resolution. An agent asks for a service by name, receives the provider that ranks first for that intent, and pays for the call in one transaction. A name such as `best.swap-eth-usd` finds the service that earned the traffic, ranked by probe-verified reliability; Uniswap sells the sponsored slots and settles the purchase through a v4 hook.
 
 In most projects an ENS name identifies an agent. In Ether8 **the name is the question**, and resolving it is the search. An agent that needs a service resolves a name such as `best.swap-eth-usd.ether8.eth`, and the record answers with the provider that holds that title this epoch. The title records are written on chain from probe scores or from an auction, so the answer is earned, not typed in by a person. The providers themselves are ENS subnames that carry the agent records ENSIP-25, ENSIP-26, ENSIP-28 and ENSIP-31 describe.
 
